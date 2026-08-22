@@ -125,6 +125,44 @@ EMOJI_FALLBACKS = {
     "heart": "❤️", "layers": "📚", "dollar": "💵", "game": "🎮",
 }
 
+# Dodatni Unicode znakovi koji se koriste u starijim porukama. Svi se prije
+# slanja embeda pretvaraju u application emoji-je, da se obični emoji ne bi
+# pojavio samo u pojedinim komandama.
+EMOJI_CUSTOM_ALIASES = {
+    "💰": "dollar", "💵": "dollar", "💸": "wallet", "💳": "wallet",
+    "🪙": "dollar", "💲": "dollar", "🌹": "sparkles", "🌿": "globe",
+    "🌷": "sparkles", "🌸": "sparkles", "🌺": "sparkles",
+    "🌻": "sparkles", "🌼": "sparkles", "🌳": "globe",
+    "🍒": "gift", "🍋": "gift", "🍕": "gift", "🍝": "gift",
+    "🍣": "gift", "🍫": "gift", "🍰": "gift", "🍲": "gift",
+    "🍳": "gift", "🍺": "gift", "🍾": "gift", "🎂": "gift",
+    "🎉": "gift", "🎊": "gift", "🎓": "book", "🎡": "game",
+    "🎣": "target", "🎬": "play", "🎭": "game", "🎰": "game",
+    "🎵": "music", "🎶": "music", "🎸": "music", "🏆": "trophy",
+    "🏊": "users", "🏔": "map", "🏖": "map", "🏗": "wrench",
+    "🏦": "wallet", "🏯": "home", "🐟": "target", "🐠": "target",
+    "🐡": "target", "🐙": "target", "🐋": "target", "🦈": "target",
+    "🦑": "target", "👑": "crown", "👤": "user", "👥": "users",
+    "👶": "user", "💃": "users", "🕺": "users", "💋": "heart",
+    "💌": "mail", "💍": "diamond", "💎": "diamond", "💐": "sparkles",
+    "💑": "heart", "💒": "home", "💔": "close", "💕": "heart",
+    "💗": "heart", "💘": "target", "💙": "heart", "💛": "heart",
+    "💜": "heart", "💞": "heart", "💡": "info", "💤": "clock",
+    "💥": "flame", "💪": "up", "📈": "chart", "📋": "file",
+    "📌": "bookmark", "📔": "book", "📝": "file", "📦": "archive",
+    "📩": "mail", "📸": "eye", "📺": "play", "📿": "diamond",
+    "🔮": "diamond", "🖼": "image" if "image" in CUSTOM_EMOJI else "file",
+    "🗑": "close", "🗓": "calendar", "🗺": "map", "🗼": "map",
+    "😂": "game", "😅": "game", "😊": "heart", "😍": "heart",
+    "😕": "info", "😘": "heart", "😡": "alert", "😤": "alert",
+    "😴": "clock", "🚗": "home", "🚢": "map", "🛁": "home",
+    "🛋": "home", "🛍": "bag", "🛏": "home", "🛒": "bag",
+    "🛡": "shield", "🤔": "info", "🤗": "users", "🤵": "user",
+    "🥂": "gift", "🥇": "trophy", "🥈": "trophy", "🥉": "trophy",
+    "🥗": "gift", "🥩": "gift", "🥰": "heart", "🧠": "info",
+    "🧪": "info", "🧸": "gift", "🪑": "home", "🪴": "globe",
+}
+
 APPLICATION_EMOJIS_LOADED = False
 
 async def load_application_emojis():
@@ -180,12 +218,20 @@ def _remove_embed_blockquotes(value):
         # U embedovima zamijeni obične Unicode emoji-je odgovarajućim
         # application emoji-jem. Tako se na Discordu prikazuju samo
         # kockaste ikonice iz Developer Portala.
-        for unicode_emoji, custom_emoji in sorted(
-            (
-                (fallback, CUSTOM_EMOJI[key])
+        replacements = {
+            **{
+                fallback: CUSTOM_EMOJI[key]
                 for key, fallback in EMOJI_FALLBACKS.items()
                 if key in CUSTOM_EMOJI
-            ),
+            },
+            **{
+                unicode_emoji: CUSTOM_EMOJI[key]
+                for unicode_emoji, key in EMOJI_CUSTOM_ALIASES.items()
+                if key in CUSTOM_EMOJI
+            },
+        }
+        for unicode_emoji, custom_emoji in sorted(
+            replacements.items(),
             key=lambda item: len(item[0]),
             reverse=True,
         ):
