@@ -5111,6 +5111,114 @@ async def iskljuci_moniku(interaction: discord.Interaction):
 # ══════════════════════════════════════════════
 #   /opis — Kompletno uputstvo za vlasnika
 # ══════════════════════════════════════════════
+@bot.command(name="poruka")
+async def poruka(ctx: commands.Context, server_link: str = None):
+    """Vlasnik šalje personalizovanu dobrodošlicu svim članovima servera u DM."""
+    if not await bot.is_owner(ctx.author):
+        await ctx.send("Ovu komandu može koristiti samo vlasnik bota.", delete_after=8)
+        return
+
+    if not server_link:
+        await ctx.send(
+            "Upotreba: `.poruka <link-servera>`\n"
+            "Primjer: `.poruka https://discord.gg/tvoj-link`",
+            delete_after=12,
+        )
+        return
+
+    # Dozvoli samo Discord invite link, da se u poruku ne ubaci pogrešan
+    # ili neočekivan URL.
+    if not re.match(
+        r"^https?://(?:www\.)?(?:discord\.gg|discord\.com/invite)/[A-Za-z0-9-]+/?$",
+        server_link,
+        re.IGNORECASE,
+    ):
+        await ctx.send(
+            "Link mora biti Discord invite link, npr. "
+            "`https://discord.gg/tvoj-link`.",
+            delete_after=12,
+        )
+        return
+
+    if ctx.guild is None:
+        await ctx.send("Ova komanda se mora pokrenuti na serveru.", delete_after=8)
+        return
+
+    embed = discord.Embed(
+        title="Dobrodošli u našu zajednicu!",
+        description=(
+            f"> Pozivamo te da nam se pridružiš na serveru **{ctx.guild.name}**.\n"
+            "> Očekuju te druženje, ljubavni sistem, virtuelna ekonomija, "
+            "kuće, ribolov i zabavne igre.\n"
+            ">\n"
+            f"> **Uđi na server:** {server_link}"
+        ),
+        color=_LP,
+    )
+    embed.add_field(
+        name="Ljubav i veze",
+        value=(
+            "> `.veza @Korisnik` — Pošalji prijedlog za vezu.\n"
+            "> `.profil [@Korisnik]` — Prikaži ljubavni profil.\n"
+            "> `.brak @Partner` — Pošalji prijedlog za brak.\n"
+            "> `.prsten [@Partner]` — Prikaži ili odaberi prsten.\n"
+            "> `.svadba` — Pokreni ceremoniju vjenčanja.\n"
+            "> `.obnova` — Obnovi bračne zavjete.\n"
+            "> `.zakletva [tekst]` — Dodaj bračnu zakletvu.\n"
+            "> `.razvod` — Prekini vezu ili brak.\n"
+            "> `.datum` · `.godisnjica` · `.ljubomora` · `.razina`\n"
+            "> `.statistika` · `.djeca` · `.beba` · `.album`"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Ljubavne aktivnosti i pokloni",
+        value=(
+            "> `.spavanje` · `.srce` · `.zagrljaj @Korisnik`\n"
+            "> `.poljubac @Korisnik` · `.ples @Korisnik`\n"
+            "> `.izlet` · `.vecera` · `.putovanje`\n"
+            "> `.poklon @Korisnik` · `.cvijece @Korisnik`\n"
+            "> `.cokolada @Korisnik` · `.ruza @Korisnik`\n"
+            "> `.ogrlica @Korisnik` · `.sat @Korisnik` · `.parfem @Korisnik`\n"
+            "> `.auto @Korisnik` · `.jahte @Korisnik`"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Kako početi",
+        value=(
+            "> Sve prefix komande počinju tačkom (`.`).\n"
+            "> Koristi `.pomoc` za kompletan pregled bota.\n"
+            "> Upoznaj ekipu, pronađi partnera i uživaj u druženju!"
+        ),
+        inline=False,
+    )
+    if ctx.guild.icon:
+        embed.set_thumbnail(url=ctx.guild.icon.url)
+    embed.set_footer(text=f"{BOT_NAME} {VERSION} • pozivnica")
+
+    poslato = 0
+    preskoceno = 0
+    greske = 0
+    for member in ctx.guild.members:
+        if member.bot or member.id == ctx.author.id:
+            preskoceno += 1
+            continue
+        try:
+            await member.send(embed=embed)
+            poslato += 1
+            # Mali razmak smanjuje mogućnost Discord rate limita kod većih
+            # servera, a komanda i dalje nastavlja kroz sve članove.
+            await asyncio.sleep(0.15)
+        except (discord.Forbidden, discord.HTTPException):
+            greske += 1
+
+    await ctx.send(
+        f"Poruka je završena. Poslato: **{poslato}**, "
+        f"preskočeno: **{preskoceno}**, nedostupni DM-ovi: **{greske}**.",
+        delete_after=20,
+    )
+
 @bot.tree.command(name="opis", description="[OWNER] Objavi kompletno uputstvo za korištenje bota")
 async def opis_slash(interaction: discord.Interaction):
     """Objavljuje kompletno, višedijelno uputstvo samo kada ga pozove vlasnik bota."""

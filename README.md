@@ -266,6 +266,19 @@ Prefix je:
 .
 ```
 
+### Vlasnička pozivna poruka
+
+Vlasnik bota može poslati dobrodošlicu u privatne poruke svim članovima
+trenutnog servera:
+
+```text
+.poruka https://discord.gg/tvoj-link
+```
+
+Poruka sadrži pozivni link, kratak opis servera i ljubavne komande. Botovi i
+vlasnik komande se preskaču, a članovi koji imaju zatvorene privatne poruke
+prikazuju se u završnom izvještaju kao nedostupni DM-ovi.
+
 ### Ljubav i veze
 
 ```text
