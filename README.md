@@ -211,6 +211,20 @@ Svi embed-i koriste sivo-crnu dark boju (`#2B2D31`) i kompaktan prikaz bez `>` o
 /opis
 ```
 
+Za ograničavanje komandi i mini-igara na određene kanale koristi:
+
+```text
+/setkanal ljubav #ljubav
+/setkanal pecanje #pecanje
+/setkanal counting #counting
+/setkanal toplo_hladno #toplo-hladno
+/setkanal kaladont #kaladont
+/setkanal casino #casino
+```
+
+Mini-igre se više ne prepoznaju automatski po nazivu kanala. Skraćeni unos
+bez prefiksa radi samo u kanalu koji je administrator podesio za tu igru.
+
 Komanda `/opis` je dostupna samo vlasniku bota. Objavljuje uputstvo za članove
 u sedam povezanih embed poruka: način rada, članske prefix i slash komande,
 ljubavni sistem, ekonomiju, kuću, ribolov, mini-igre i rang-liste.
@@ -227,10 +241,10 @@ Administrator može uključiti Moniku u određenom tekstualnom kanalu:
 ```
 
 Ako kanal nije naveden, koristi se kanal u kojem je komanda pokrenuta.
-Monika odgovara samo u tom jednom kanalu, i to kada je neko označi ili kada
-poruka sadrži zabavnu temu. Ne odgovara na svaku poruku i ne presreće prefix
-komande. Između Monikinih odgovora postoji cooldown od 45 sekundi po kanalu,
-kako razgovor ne bi bio zatrpan porukama.
+Monika prati samo taj jedan kanal, ali ne odgovara na svaku poruku i ne
+presreće prefix komande. Kada prepozna određeni dio zabavne riječi ili je neko
+označi, najviše jednom u 3 minute taguje sljedećeg člana po abecedi i postavlja
+mu pitanje. Red se čuva u `ljubav_data.json` i nastavlja se u krug kroz članove.
 
 Za isključivanje koristi:
 
@@ -311,7 +325,7 @@ Stanje svake igre je odvojeno po Discord kanalu. Svi odgovori mini-igara
 koriste isti kompaktni embed stil: naslov u tekstu, ikonu, blockquote i
 separator bez usamljenog znaka `>`.
 
-U kanalima čiji naziv sadrži `counting`, `toplo-hladno`, `kaladont` ili
+U podešenim kanalima za `counting`, `toplo-hladno`, `kaladont` ili
 `casino` moguće je slati i skraćeni unos bez prefixa:
 
 - `counting` — pošalji samo `1`, `2`, `3`...

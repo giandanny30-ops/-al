@@ -476,7 +476,25 @@ def get_kanali(data: dict, guild_id: int) -> dict:
         data["kanali"] = {}
     key = str(guild_id)
     if key not in data["kanali"]:
-        data["kanali"][key] = {"ljubav": None, "pecanje": None}
+        data["kanali"][key] = {
+            "ljubav": None,
+            "pecanje": None,
+            "counting": None,
+            "toplo_hladno": None,
+            "kaladont": None,
+            "casino": None,
+        }
+    defaults = {
+        "ljubav": None,
+        "pecanje": None,
+        "counting": None,
+        "toplo_hladno": None,
+        "kaladont": None,
+        "casino": None,
+    }
+    for tip, value in defaults.items():
+        if tip not in data["kanali"][key]:
+            data["kanali"][key][tip] = value
     return data["kanali"][key]
 
 def get_welcome(data: dict, guild_id: int) -> dict:
@@ -1361,7 +1379,18 @@ MONIKA_REPLIES = (
     "Ne svađajte se oko toga ko je u pravu. Svi znamo da sam ja najbliže tome.",
     "Ovo zvuči kao odlična ideja. Zbog toga će vjerovatno neko za pet minuta napraviti haos.",
 )
-MONIKA_COOLDOWN_SECONDS = 45
+MONIKA_ROTATION_QUESTIONS = (
+    "koja je tvoja omiljena pjesma ovih dana?",
+    "šta bi prvo uradio/la da danas imaš potpuno slobodan dan?",
+    "koji film ili seriju bi preporučio/la ekipi?",
+    "koja je najčudnija stvar koja ti se skoro desila?",
+    "da biraš jednu destinaciju za putovanje, gdje bi otišao/la?",
+    "koji je tvoj skriveni talenat?",
+    "šta ti je danas popravilo raspoloženje?",
+)
+# Monika čita poruke samo u kanalu koji je admin podesio, ali ne odgovara
+# na svaku poruku. Cooldown sprečava zatrpavanje kanala.
+MONIKA_COOLDOWN_SECONDS = 180
 MONIKA_LAST_REPLY = {}
 
 def monika_should_reply(message: discord.Message) -> bool:
@@ -1372,6 +1401,34 @@ def monika_should_reply(message: discord.Message) -> bool:
         return True
     text = message.content.lower()
     return any(term in text for term in MONIKA_FUN_TERMS)
+
+def monika_next_member(guild: discord.Guild, cfg: dict):
+    """Vrati sljedećeg člana po abecedi i pomjeri red u krug."""
+    members = sorted(
+        (member for member in guild.members if not member.bot),
+        key=lambda member: (member.display_name.casefold(), member.id),
+    )
+    if not members:
+        return None
+
+    previous_id = cfg.get("last_member_id")
+    next_position = 0
+    if previous_id is not None:
+        for index, member in enumerate(members):
+            if member.id == previous_id:
+                next_position = (index + 1) % len(members)
+                break
+
+    member = members[next_position]
+    cfg["last_member_id"] = member.id
+    return member
+
+def monika_rotation_text(member: discord.Member) -> str:
+    question = random.choice(MONIKA_ROTATION_QUESTIONS)
+    return (
+        f"{member.mention}, red je na tebi. "
+        f"{question.capitalize()}"
+    )
 
 @bot.event
 async def on_message(message: discord.Message):
@@ -1389,20 +1446,32 @@ async def on_message(message: discord.Message):
     else:
         # U posebnim kanalima članovi mogu slati samo broj ili riječ.
         # Komanda sa "." i dalje ide kroz standardni command handler.
-        channel_name = (getattr(message.channel, "name", "") or "").lower()
         raw = message.content.strip()
         ctx = await bot.get_context(message)
         channel_id = message.channel.id
-        if (channel_id in HOT_COLD_GAMES or "toplo-hladno" in channel_name) and raw.isdigit():
+        configured_game_channels = {}
+        if message.guild:
+            configured_game_channels = get_kanali(load_data(), message.guild.id)
+        if (
+            configured_game_channels.get("toplo_hladno") == channel_id
+            and raw.isdigit()
+        ):
             await toplo_hladno.callback(ctx, int(raw))
             return
-        if (channel_id in COUNTING_GAMES or "counting" in channel_name) and raw.isdigit():
+        if (
+            configured_game_channels.get("counting") == channel_id
+            and raw.isdigit()
+        ):
             await counting.callback(ctx, int(raw))
             return
-        if (channel_id in KALADONT_GAMES or "kaladont" in channel_name) and raw.isalpha() and len(raw) >= 2:
+        if (
+            configured_game_channels.get("kaladont") == channel_id
+            and raw.isalpha()
+            and len(raw) >= 2
+        ):
             await kaladont.callback(ctx, raw)
             return
-        if "casino" in channel_name:
+        if configured_game_channels.get("casino") == channel_id:
             parts = raw.split()
             if len(parts) == 2 and parts[0].lower() in {"coin", "slot"} and parts[1].isdigit():
                 await casino.callback(ctx, parts[0], int(parts[1]))
@@ -1419,7 +1488,18 @@ async def on_message(message: discord.Message):
                 >= MONIKA_COOLDOWN_SECONDS
             ):
                 MONIKA_LAST_REPLY[message.channel.id] = now_ts()
-                await message.channel.send(random.choice(MONIKA_REPLIES))
+                next_member = monika_next_member(message.guild, monika_cfg)
+                save_data(data)
+                if next_member:
+                    await message.channel.send(
+                        monika_rotation_text(next_member),
+                        allowed_mentions=discord.AllowedMentions(
+                            users=[next_member],
+                            replied_user=False,
+                        ),
+                    )
+                else:
+                    await message.channel.send(random.choice(MONIKA_REPLIES))
                 return
     await bot.process_commands(message)
 
@@ -1542,11 +1622,15 @@ async def on_command_error(ctx: commands.Context, error):
 # ══════════════════════════════════════════════
 #   /setkanal — Admin
 # ══════════════════════════════════════════════
-@bot.tree.command(name="setkanal", description="[ADMIN] Postavi kanal za ljubavne ili ribolov komande")
-@app_commands.describe(tip="Vrsta komandi: ljubav ili pecanje", kanal="Kanal u kome će komande biti dostupne")
+@bot.tree.command(name="setkanal", description="[ADMIN] Postavi kanal za komande ili mini-igru")
+@app_commands.describe(tip="Vrsta komandi ili igre", kanal="Kanal u kome će komanda ili igra biti dostupna")
 @app_commands.choices(tip=[
-    app_commands.Choice(name="ljubav",  value="ljubav"),
-    app_commands.Choice(name="pecanje", value="pecanje"),
+    app_commands.Choice(name="Ljubav", value="ljubav"),
+    app_commands.Choice(name="Pecanje", value="pecanje"),
+    app_commands.Choice(name="Counting", value="counting"),
+    app_commands.Choice(name="Toplo-hladno", value="toplo_hladno"),
+    app_commands.Choice(name="Kaladont", value="kaladont"),
+    app_commands.Choice(name="Casino", value="casino"),
 ])
 @app_commands.default_permissions(administrator=True)
 async def setkanal(interaction: discord.Interaction, tip: str, kanal: discord.TextChannel):
@@ -1554,7 +1638,14 @@ async def setkanal(interaction: discord.Interaction, tip: str, kanal: discord.Te
     kanali = get_kanali(data, interaction.guild.id)
     kanali[tip] = kanal.id
     save_data(data)
-    naziv_tip = "Ljubavne komande" if tip == "ljubav" else "Ribolov komande"
+    naziv_tip = {
+        "ljubav": "Ljubavne komande",
+        "pecanje": "Ribolov komande",
+        "counting": "Counting igra",
+        "toplo_hladno": "Toplo-hladno igra",
+        "kaladont": "Kaladont igra",
+        "casino": "Casino igra",
+    }.get(tip, tip)
     await interaction.response.send_message(embed=discord.Embed(
         title="✅ Kanal podešen",
         description=f"> **{naziv_tip}** su sada dostupne samo u {kanal.mention}!",
@@ -1562,10 +1653,14 @@ async def setkanal(interaction: discord.Interaction, tip: str, kanal: discord.Te
     ))
 
 @bot.tree.command(name="ukloni-kanal", description="[ADMIN] Ukloni ograničenje kanala")
-@app_commands.describe(tip="Vrsta komandi: ljubav ili pecanje")
+@app_commands.describe(tip="Vrsta komandi ili igre")
 @app_commands.choices(tip=[
-    app_commands.Choice(name="ljubav",  value="ljubav"),
-    app_commands.Choice(name="pecanje", value="pecanje"),
+    app_commands.Choice(name="Ljubav", value="ljubav"),
+    app_commands.Choice(name="Pecanje", value="pecanje"),
+    app_commands.Choice(name="Counting", value="counting"),
+    app_commands.Choice(name="Toplo-hladno", value="toplo_hladno"),
+    app_commands.Choice(name="Kaladont", value="kaladont"),
+    app_commands.Choice(name="Casino", value="casino"),
 ])
 @app_commands.default_permissions(administrator=True)
 async def ukloni_kanal(interaction: discord.Interaction, tip: str):
@@ -1573,7 +1668,14 @@ async def ukloni_kanal(interaction: discord.Interaction, tip: str):
     kanali = get_kanali(data, interaction.guild.id)
     kanali[tip] = None
     save_data(data)
-    naziv_tip = "Ljubavne komande" if tip == "ljubav" else "Ribolov komande"
+    naziv_tip = {
+        "ljubav": "Ljubavne komande",
+        "pecanje": "Ribolov komande",
+        "counting": "Counting igra",
+        "toplo_hladno": "Toplo-hladno igra",
+        "kaladont": "Kaladont igra",
+        "casino": "Casino igra",
+    }.get(tip, tip)
     await interaction.response.send_message(embed=discord.Embed(
         description=f"> ✅ Ograničenje za **{naziv_tip}** je uklonjeno. Komande su dostupne svuda.",
         color=_LP
@@ -4602,6 +4704,8 @@ async def ekonomija_igra(ctx: commands.Context):
 
 @bot.command(name="casino")
 async def casino(ctx: commands.Context, igra: str = None, iznos: int = None):
+    if not await check_kanal(ctx, "casino"):
+        return
     if not igra:
         await ctx.send(embed=game_embed(
             "🎰 Casino",
@@ -4649,6 +4753,8 @@ async def casino(ctx: commands.Context, igra: str = None, iznos: int = None):
 
 @bot.command(name="counting")
 async def counting(ctx: commands.Context, broj: int = None):
+    if not await check_kanal(ctx, "counting"):
+        return
     channel_id = ctx.channel.id
     expected = COUNTING_GAMES.get(channel_id, 1)
     if broj is None:
@@ -4680,6 +4786,8 @@ async def counting(ctx: commands.Context, broj: int = None):
 
 @bot.command(name="toplo-hladno")
 async def toplo_hladno(ctx: commands.Context, pogodak: int = None):
+    if not await check_kanal(ctx, "toplo_hladno"):
+        return
     channel_id = ctx.channel.id
     if pogodak is None:
         HOT_COLD_GAMES[channel_id] = random.randint(1, 100)
@@ -4708,6 +4816,8 @@ async def toplo_hladno(ctx: commands.Context, pogodak: int = None):
 
 @bot.command(name="kaladont")
 async def kaladont(ctx: commands.Context, rijec: str = None):
+    if not await check_kanal(ctx, "kaladont"):
+        return
     channel_id = ctx.channel.id
     game = KALADONT_GAMES.get(channel_id)
     if not rijec:
@@ -4798,7 +4908,9 @@ async def setmonika(
     save_data(data)
     await interaction.response.send_message(
         f"Monika je uključena u kanalu {target_channel.mention}.\n"
-        "Odgovaraće samo kada je neko označi ili kada razgovor pređe na zabavnu temu.",
+        "Pratiće razgovor, ali će se javiti najviše jednom u 3 minute kada "
+        "prepozna zabavnu temu ili je neko označi. Tada taguje članove "
+        "po abecedi i postavlja pitanje, kružeći kroz cijeli server.",
         ephemeral=True,
     )
 
