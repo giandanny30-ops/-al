@@ -246,6 +246,10 @@ presreće prefix komande. Kada prepozna određeni dio zabavne riječi ili je nek
 označi, najviše jednom u 3 minute taguje sljedećeg člana po abecedi i postavlja
 mu pitanje. Red se čuva u `ljubav_data.json` i nastavlja se u krug kroz članove.
 
+U istom kanalu Monika pokreće i izazov **Pogodi broj od 1 do 100**. Novi izazov
+se objavljuje svakih 60 minuta, a prvi član koji pogodi dobija 100 coin i
+čestitku sa tagom. Aktivni broj i pobjednik se čuvaju u `ljubav_data.json`.
+
 Za isključivanje koristi:
 
 ```text
@@ -335,6 +339,10 @@ U podešenim kanalima za `counting`, `toplo-hladno`, `kaladont` ili
 
 Slash komande `/komande` i `/igre` se automatski registruju nakon pokretanja
 bota i prikazuju pregled prefix komandi i mini-igara.
+
+Komanda `.pomoc` ima tri stranice: `.pomoc`, `.pomoc 2` i `.pomoc 3`.
+Svaki član može prikazati najviše tri stranice pomoći u 60 minuta; ograničenje
+se čuva u `ljubav_data.json` i nastavlja se nakon restarta.
 
 Kada se runda pokrene prefix komandom, nastavak se šalje kao obična poruka:
 

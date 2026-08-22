@@ -343,6 +343,7 @@ def load_data() -> dict:
         "welcome_greetings": {},
         "support": {},
         "monika": {},
+        "pomoc_usage": {},
     }
     if os.path.exists(DATA_FILE):
         try:
@@ -367,6 +368,23 @@ def save_data(data: dict):
         os.replace(temp_file, DATA_FILE)
     except Exception as e:
         print(f"[ERROR] save_data: {e}")
+
+def pomoc_allowed(data: dict, guild_id: int, user_id: int) -> bool:
+    """Ograniči pomoć na 3 prikaza po članu u periodu od 60 minuta."""
+    now = now_ts()
+    guild_key = str(guild_id)
+    user_key = str(user_id)
+    usage = data.setdefault("pomoc_usage", {}).setdefault(guild_key, {})
+    timestamps = [
+        int(value) for value in usage.get(user_key, [])
+        if now - int(value) < 60 * 60
+    ]
+    if len(timestamps) >= 3:
+        usage[user_key] = timestamps
+        return False
+    timestamps.append(now)
+    usage[user_key] = timestamps
+    return True
 
 # ── Ljubavni profil ───────────────────────────
 def get_profile(data: dict, uid: int) -> dict:
@@ -581,6 +599,10 @@ def get_monika(data: dict, guild_id: int) -> dict:
     cfg = data["monika"][key]
     if "channel_id" not in cfg:
         cfg["channel_id"] = None
+    # Stanje Monikinog izazova ostaje sačuvano i nakon restarta.
+    cfg.setdefault("guess_number", None)
+    cfg.setdefault("guess_started_at", 0)
+    cfg.setdefault("guess_winner_id", None)
     return cfg
 
 def now_ts() -> int:
@@ -1392,6 +1414,8 @@ MONIKA_ROTATION_QUESTIONS = (
 # na svaku poruku. Cooldown sprečava zatrpavanje kanala.
 MONIKA_COOLDOWN_SECONDS = 180
 MONIKA_LAST_REPLY = {}
+MONIKA_GUESS_INTERVAL_SECONDS = 60 * 60
+MONIKA_GUESS_TASK = None
 
 def monika_should_reply(message: discord.Message) -> bool:
     """Monika odgovara samo na tag ili na poruku sa zabavnom temom."""
@@ -1429,6 +1453,96 @@ def monika_rotation_text(member: discord.Member) -> str:
         f"{member.mention}, red je na tebi. "
         f"{question.capitalize()}"
     )
+
+def monika_guess_embed(title: str, lines, footer: str = None):
+    embed = discord.Embed(title=title, description="\n".join(lines), color=_LP)
+    if footer:
+        embed.set_footer(text=footer)
+    return embed
+
+async def monika_guess_loop():
+    """Objavi novi izazov svakih 60 minuta u podešenom Monika kanalu."""
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        data = load_data()
+        changed = False
+        current_time = now_ts()
+        for guild in bot.guilds:
+            cfg = get_monika(data, guild.id)
+            channel_id = cfg.get("channel_id")
+            if not channel_id:
+                continue
+            started_at = int(cfg.get("guess_started_at") or 0)
+            if (
+                cfg.get("guess_number") is not None
+                and started_at
+                and current_time - started_at < MONIKA_GUESS_INTERVAL_SECONDS
+            ):
+                continue
+            channel = guild.get_channel(channel_id)
+            if channel is None or not hasattr(channel, "send"):
+                continue
+            cfg["guess_number"] = random.randint(1, 100)
+            cfg["guess_started_at"] = current_time
+            cfg["guess_winner_id"] = None
+            changed = True
+            await channel.send(embed=monika_guess_embed(
+                "Monika izazov",
+                [
+                    "> Pogodi broj od **1 do 100**.",
+                    "> Prvi član koji pogodi dobija **100 coin**.",
+                    "> Odgovori samo brojem u ovom kanalu.",
+                ],
+                "Nagrada: 100 coin • Nova runda svakih 60 minuta",
+            ))
+        if changed:
+            save_data(data)
+        await asyncio.sleep(60)
+
+async def monika_handle_guess(message: discord.Message, data: dict, cfg: dict):
+    """Obradi brojčani pokušaj u Monikinom kanalu."""
+    if cfg.get("guess_number") is None or cfg.get("guess_winner_id") is not None:
+        return False
+    raw = message.content.strip()
+    if not raw.isdigit():
+        return False
+    guess = int(raw)
+    target = int(cfg["guess_number"])
+    if guess < 1 or guess > 100:
+        await message.channel.send(embed=monika_guess_embed(
+            "Monika izazov",
+            ["> Broj mora biti između **1 i 100**."],
+            "Pokušaj ponovo",
+        ))
+        return True
+    if guess != target:
+        smjer = "veći" if guess < target else "manji"
+        await message.channel.send(embed=monika_guess_embed(
+            "Monika izazov",
+            [f"> Nije taj broj. Probaj broj koji je **{smjer}**."],
+            "Runda je još aktivna",
+        ))
+        return True
+
+    cfg["guess_winner_id"] = message.author.id
+    wallet = get_ekonomija(data, message.author.id)
+    wallet["novac"] += 100
+    save_data(data)
+    await message.channel.send(
+        embed=monika_guess_embed(
+            "Monika čestita",
+            [
+                f"> {message.author.mention} je pogodio/la broj **{target}**!",
+                "> Nagrada: **+100 coin**",
+            ],
+            "Čestitamo pobjedniku!",
+        ),
+        allowed_mentions=discord.AllowedMentions(
+            users=[message.author],
+            replied_user=False,
+        ),
+    )
+    return True
 
 @bot.event
 async def on_message(message: discord.Message):
@@ -1476,6 +1590,13 @@ async def on_message(message: discord.Message):
             if len(parts) == 2 and parts[0].lower() in {"coin", "slot"} and parts[1].isdigit():
                 await casino.callback(ctx, parts[0], int(parts[1]))
                 return
+        # Brojevi u Monikinom kanalu prvo pripadaju njenom izazovu.
+        if message.guild:
+            data = load_data()
+            monika_cfg = get_monika(data, message.guild.id)
+            if monika_cfg.get("channel_id") == channel_id:
+                if await monika_handle_guess(message, data, monika_cfg):
+                    return
         # Monika radi samo u kanalu koji je administrator uključio.
         # Ne presreće prefix komande i ne odgovara na svaku običnu poruku.
         if not message.content.startswith(BOT_PREFIX):
@@ -1505,7 +1626,7 @@ async def on_message(message: discord.Message):
 
 @bot.event
 async def on_ready():
-    global PERSISTENT_VIEWS_REGISTERED
+    global PERSISTENT_VIEWS_REGISTERED, MONIKA_GUESS_TASK
     await load_application_emojis()
     await bot.tree.sync()
     if not PERSISTENT_VIEWS_REGISTERED:
@@ -1514,6 +1635,8 @@ async def on_ready():
         bot.add_view(TicketPanelView())
         bot.add_view(TicketCloseView())
         PERSISTENT_VIEWS_REGISTERED = True
+    if MONIKA_GUESS_TASK is None or MONIKA_GUESS_TASK.done():
+        MONIKA_GUESS_TASK = asyncio.create_task(monika_guess_loop())
     print(f"[{BOT_NAME} {VERSION}] Prijavljen kao {bot.user} ({bot.user.id})")
     print(f"[{BOT_NAME} {VERSION}] Prefix: '{BOT_PREFIX}' | Svi sistemi aktivni!")
     print(f"[{BOT_NAME} {VERSION}] Registrovano prefix komandi: {len(bot.commands)}")
@@ -2723,6 +2846,8 @@ async def ples(ctx: commands.Context, target: discord.Member = None):
 # ══════════════════════════════════════════════
 @bot.command(name="pijte")
 async def pijte(ctx: commands.Context):
+    if not await check_kanal(ctx, "ljubav"):
+        return
     PIJENJA = [
         f"**{ctx.author.display_name}** nazdravlja svima! 🥂",
         f"**{ctx.author.display_name}** naručuje krug za cijeli server! 🍺",
@@ -2744,6 +2869,8 @@ async def pijte(ctx: commands.Context):
 # ══════════════════════════════════════════════
 @bot.command(name="film")
 async def film(ctx: commands.Context):
+    if not await check_kanal(ctx, "ljubav"):
+        return
     FILMOVI = [
         "Titanic 🚢", "The Notebook 📔", "La La Land 🎵",
         "Dirty Dancing 💃", "Ghost 👻", "Casablanca 🌹",
@@ -2773,6 +2900,8 @@ async def film(ctx: commands.Context):
 # ══════════════════════════════════════════════
 @bot.command(name="istina")
 async def istina(ctx: commands.Context):
+    if not await check_kanal(ctx, "ljubav"):
+        return
     PITANJA = [
         "Jesi li ikad lagao/la svom partneru?",
         "Ko ti se prvi svidio na serveru?",
@@ -2800,6 +2929,8 @@ async def istina(ctx: commands.Context):
 # ══════════════════════════════════════════════
 @bot.command(name="izazov")
 async def izazov(ctx: commands.Context):
+    if not await check_kanal(ctx, "ljubav"):
+        return
     IZAZOVI = [
         "Pošalji GIF kako plešeš u sljedećih 5 minuta!",
         "Promijeni username u 'Izazov Champion' na 1 sat!",
@@ -2826,6 +2957,8 @@ async def izazov(ctx: commands.Context):
 # ══════════════════════════════════════════════
 @bot.command(name="ljubavni-test")
 async def ljubavni_test(ctx: commands.Context, target: discord.Member = None):
+    if not await check_kanal(ctx, "ljubav"):
+        return
     if target is None:
         await ctx.send(embed=discord.Embed(description="> ❌ Navedi korisnika: `.ljubavni-test @Korisnik`", color=_LP)); return
     if target.id == ctx.author.id:
@@ -2872,6 +3005,8 @@ async def ljubavni_test(ctx: commands.Context, target: discord.Member = None):
 # ══════════════════════════════════════════════
 @bot.command(name="compatibility")
 async def compatibility(ctx: commands.Context, target: discord.Member = None):
+    if not await check_kanal(ctx, "ljubav"):
+        return
     if target is None:
         await ctx.send(embed=discord.Embed(description="> ❌ Navedi korisnika: `.compatibility @Korisnik`", color=_LP)); return
 
@@ -4553,6 +4688,19 @@ async def top_ribar(ctx: commands.Context):
 # ══════════════════════════════════════════════
 @bot.command(name="pomoc")
 async def pomoc(ctx: commands.Context, stranica: str = "1"):
+    if ctx.guild:
+        data = load_data()
+        if not pomoc_allowed(data, ctx.guild.id, ctx.author.id):
+            await ctx.send(embed=discord.Embed(
+                title="Pomoć je privremeno ograničena",
+                description=(
+                    "> Iskoristio/la si 3 prikaza pomoći u posljednjih 60 minuta.\n"
+                    "> Sačekaj da se jedan prikaz oslobodi pa pokušaj ponovo."
+                ),
+                color=_LP,
+            ))
+            return
+        save_data(data)
     stranica = str(stranica).lower()
 
     if stranica in ("2", "brak", "ekonomija"):
