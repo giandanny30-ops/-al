@@ -163,6 +163,22 @@ EMOJI_CUSTOM_ALIASES = {
     "🧪": "info", "🧸": "gift", "🪑": "home", "🪴": "globe",
 }
 
+# Potpuni sigurnosni filter za emoji-je koji nisu navedeni u mapama iznad.
+# Neke komande koriste dodatne emoji-je (npr. ⭐, 🌡️ ili 🪙). Ako takav znak
+# promakne kroz alias mapu, zamijeni se neutralnom kockastom ikonom umjesto
+# običnim Unicode emoji-jem u embed poruci.
+_UNICODE_EMOJI_RE = re.compile(
+    "["
+    "\U0001F000-\U0001FAFF"  # emoji simboli i pictogrami
+    "\U00002600-\U000027BF"  # misc symbols i dingbats
+    "\U00002300-\U000023FF"  # tehnički simboli koji uključuju ⏰ i slične
+    "\U0000200D"             # zero-width joiner
+    "\U0000FE0F"             # variation selector
+    "\U0001F1E6-\U0001F1FF"  # regional indicator / zastave
+    "\U0001F3FB-\U0001F3FF"  # skin-tone modifiers
+    "]+",
+)
+
 APPLICATION_EMOJIS_LOADED = False
 
 async def load_application_emojis():
@@ -236,6 +252,10 @@ def _remove_embed_blockquotes(value):
             reverse=True,
         ):
             value = value.replace(unicode_emoji, custom_emoji)
+        # Posljednja zaštita: nijedan obični Unicode emoji ne smije ostati u
+        # embedu, uključujući znakove koje nove komande eventualno dodaju.
+        # Custom Discord emoji format (<:Name:ID>) nije obuhvaćen ovim regexom.
+        value = _UNICODE_EMOJI_RE.sub(CUSTOM_EMOJI["square"], value)
         # Blockquote oznake se namjerno čuvaju. Embed tekstovi u botu
         # koriste ">" na početku reda za željeni Discord izgled.
         # Zero-width space sprečava da Discord prikaže samostalni znak ">"
