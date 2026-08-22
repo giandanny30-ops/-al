@@ -23,7 +23,7 @@ VERSION    = "v4.0"
 TOKEN      = os.environ.get("DISCORD_TOKEN")
 BOT_PREFIX = "."
 
-_LP = 0xE53935  # Crvena za sve embed poruke
+_LP = 0x2B2D31  # Sivo-crna dark boja za sve embed poruke
 
 # Custom emoji-ji iz Discord Developer Portala.
 # ID-jevi su vezani za aplikaciju GIAN BOT i koriste se bez tokena u kodu.

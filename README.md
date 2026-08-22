@@ -188,7 +188,7 @@ Klik na `Otvori Tiket` pravi privatni kanal za korisnika i staff. Jedan
 korisnik može imati samo jedan otvoren tiket, a tiket se zatvara dugmetom
 `Zatvori tiket`.
 
-Svi embed-i koriste crvenu boju i kompaktan prikaz bez `>` oznaka.
+Svi embed-i koriste sivo-crnu dark boju (`#2B2D31`) i kompaktan prikaz bez `>` oznaka.
 
 ## 7. Slash komande
 
