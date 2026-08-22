@@ -1416,6 +1416,7 @@ MONIKA_COOLDOWN_SECONDS = 180
 MONIKA_LAST_REPLY = {}
 MONIKA_GUESS_INTERVAL_SECONDS = 60 * 60
 MONIKA_GUESS_TASK = None
+POMOC_BATCH_MODE = False
 
 def monika_should_reply(message: discord.Message) -> bool:
     """Monika odgovara samo na tag ili na poruku sa zabavnom temom."""
@@ -4686,12 +4687,25 @@ async def top_ribar(ctx: commands.Context):
 # ══════════════════════════════════════════════
 #   .pomoc — Sve komande
 # ══════════════════════════════════════════════
+async def send_pomoc_dm(ctx: commands.Context, embed: discord.Embed):
+    """Pošalji panel pomoći privatno; obavijesti u kanalu ako su DM poruke zatvorene."""
+    try:
+        await ctx.author.send(embed=embed)
+    except discord.Forbidden:
+        await ctx.send(embed=discord.Embed(
+            title="Pomoć nije mogla biti poslana u DM",
+            description="> Otvori privatne poruke na serveru pa ponovo upiši `.pomoc`.",
+            color=_LP,
+        ))
+
 @bot.command(name="pomoc")
 async def pomoc(ctx: commands.Context, stranica: str = "1"):
-    if ctx.guild:
+    global POMOC_BATCH_MODE
+    stranica = str(stranica).lower()
+    if ctx.guild and not POMOC_BATCH_MODE:
         data = load_data()
         if not pomoc_allowed(data, ctx.guild.id, ctx.author.id):
-            await ctx.send(embed=discord.Embed(
+            await send_pomoc_dm(ctx, discord.Embed(
                 title="Pomoć je privremeno ograničena",
                 description=(
                     "> Iskoristio/la si 3 prikaza pomoći u posljednjih 60 minuta.\n"
@@ -4701,7 +4715,6 @@ async def pomoc(ctx: commands.Context, stranica: str = "1"):
             ))
             return
         save_data(data)
-    stranica = str(stranica).lower()
 
     if stranica in ("2", "brak", "ekonomija"):
         e = discord.Embed(title="📖 Pomoc — Strana 2/3", color=_LP)
@@ -4730,7 +4743,7 @@ async def pomoc(ctx: commands.Context, stranica: str = "1"):
             "> `.pokloni @Korisnik <predmet>` — Pokloni iz inventara"
         ), inline=False)
         e.set_footer(text=f"Strana 2/3 • {BOT_NAME} {VERSION} • .pomoc 3 za više")
-        await ctx.send(embed=e)
+        await send_pomoc_dm(ctx, e)
         return
 
     if stranica in ("3", "ribolov", "zabava"):
@@ -4774,7 +4787,7 @@ async def pomoc(ctx: commands.Context, stranica: str = "1"):
             "> `.topparovi` `.topstanovi` `.top-ribar`"
         ), inline=False)
         e.set_footer(text=f"Strana 3/3 • {BOT_NAME} {VERSION}")
-        await ctx.send(embed=e)
+        await send_pomoc_dm(ctx, e)
         return
 
     # Strana 1 (default)
@@ -4810,7 +4823,15 @@ async def pomoc(ctx: commands.Context, stranica: str = "1"):
         "> `/info-status` — Pregled Info podešavanja"
     ), inline=False)
     e.set_footer(text=f"Strana 1/3 • {BOT_NAME} {VERSION} • .pomoc 2 | .pomoc 3 za više komandi")
-    await ctx.send(embed=e)
+    await send_pomoc_dm(ctx, e)
+    if stranica in ("1", "osnovno"):
+        # Jedan `.pomoc` šalje sva tri pregledna panela kao tri poruke.
+        POMOC_BATCH_MODE = True
+        try:
+            await pomoc.callback(ctx, "2")
+            await pomoc.callback(ctx, "3")
+        finally:
+            POMOC_BATCH_MODE = False
 
 # ══════════════════════════════════════════════
 #              IGRE — prefix komande
