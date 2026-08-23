@@ -4,6 +4,7 @@ import json
 import os
 import random
 import re
+import shutil
 import sys
 from discord.ext import commands
 from discord import app_commands
@@ -329,7 +330,9 @@ discord.Embed.add_field = _embed_add_field_with_icon
 # ══════════════════════════════════════════════
 #              DATA — JSON fajl
 # ══════════════════════════════════════════════
-DATA_FILE = "ljubav_data.json"
+DATA_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(DATA_DIR, "ljubav_data.json")
+DATA_BACKUP_FILE = f"{DATA_FILE}.bak"
 
 def load_data() -> dict:
     defaults = {
@@ -345,9 +348,11 @@ def load_data() -> dict:
         "monika": {},
         "pomoc_usage": {},
     }
-    if os.path.exists(DATA_FILE):
+    for data_path in (DATA_FILE, DATA_BACKUP_FILE):
+        if not os.path.exists(data_path):
+            continue
         try:
-            with open(DATA_FILE, "r", encoding="utf-8") as f:
+            with open(data_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
             if isinstance(loaded, dict):
                 for key, value in defaults.items():
@@ -355,13 +360,17 @@ def load_data() -> dict:
                         loaded[key] = value.copy()
                 return loaded
         except Exception:
-            pass
+            # Ako je glavni fajl oštećen nakon prekida procesa, pokušaj
+            # automatski učitati posljednju sigurnu kopiju.
+            continue
     return defaults
 
 def save_data(data: dict):
     try:
-        # Piši u privremeni fajl pa ga zamijeni tek kad je JSON kompletan.
-        # Tako prekid procesa ne može obrisati cijeli profil servera.
+        # Sačuvaj prethodnu ispravnu verziju, pa piši u privremeni fajl.
+        # Tako restart ili prekid procesa ne može obrisati profile.
+        if os.path.exists(DATA_FILE):
+            shutil.copy2(DATA_FILE, DATA_BACKUP_FILE)
         temp_file = f"{DATA_FILE}.tmp"
         with open(temp_file, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -602,11 +611,13 @@ def get_monika(data: dict, guild_id: int) -> dict:
     # Stanje Monikinog izazova ostaje sačuvano i nakon restarta.
     cfg.setdefault("guess_number", None)
     cfg.setdefault("guess_started_at", 0)
+    cfg.setdefault("guess_next_at", 0)
     cfg.setdefault("guess_winner_id", None)
     cfg.setdefault("guess_user_cooldowns", {})
     cfg.setdefault("word_answer", None)
     cfg.setdefault("word_hint", None)
     cfg.setdefault("word_started_at", 0)
+    cfg.setdefault("word_next_at", 0)
     cfg.setdefault("word_winner_id", None)
     cfg.setdefault("word_user_cooldowns", {})
     cfg.setdefault("last_reply_at", 0)
@@ -1027,8 +1038,7 @@ class InfoView(discord.ui.View):
             name="🏠 O serveru",
             value=(
                 f"> **{interaction.guild.name}** je zajednica za druženje, "
-                "razgovor i zabavu.\n"
-                f"> Trenutno imamo **{interaction.guild.member_count or '?'}** članova."
+                "razgovor i zabavu."
             ),
             inline=False,
         )
@@ -1453,8 +1463,7 @@ MONIKA_TAG_COOLDOWN_SECONDS = 30
 MONIKA_LAST_REPLY = {}
 MONIKA_GUESS_INTERVAL_SECONDS = 60 * 60
 MONIKA_WORD_INTERVAL_SECONDS = 70 * 60
-MONIKA_NUMBER_COOLDOWN_SECONDS = 2 * 60
-MONIKA_WORD_COOLDOWN_SECONDS = 20 * 60
+MONIKA_CHALLENGE_DURATION_SECONDS = 2 * 60
 MONIKA_GUESS_TASK = None
 POMOC_BATCH_MODE = False
 
@@ -1536,7 +1545,11 @@ def monika_word_embed(title: str, lines, footer: str = None):
     return monika_guess_embed(title, lines, footer)
 
 async def monika_guess_loop():
-    """Objavi novi izazov svakih 60 minuta u podešenom Monika kanalu."""
+    """Objavi broj svakih 60, a riječ svakih 70 minuta.
+
+    Svaka runda je aktivna samo dvije minute. Interval se računa od
+    objavljivanja prethodne runde, pa završena runda ne pokreće novu odmah.
+    """
     await bot.wait_until_ready()
     while not bot.is_closed():
         data = load_data()
@@ -1551,7 +1564,8 @@ async def monika_guess_loop():
             if (
                 cfg.get("guess_number") is not None
                 and started_at
-                and current_time - started_at < MONIKA_GUESS_INTERVAL_SECONDS
+                and cfg.get("guess_winner_id") is None
+                and current_time - started_at < MONIKA_CHALLENGE_DURATION_SECONDS
             ):
                 number_active = True
             else:
@@ -1559,9 +1573,40 @@ async def monika_guess_loop():
             channel = guild.get_channel(channel_id)
             if channel is None or not hasattr(channel, "send"):
                 continue
-            if not number_active:
+
+            # Stari podaci nemaju next_at. Migracija ih čuva od ponovnog
+            # objavljivanja izazova odmah nakon restarta.
+            number_next_at = int(cfg.get("guess_next_at") or 0)
+            if not number_next_at:
+                number_next_at = (
+                    started_at + MONIKA_GUESS_INTERVAL_SECONDS
+                    if started_at else current_time
+                )
+                cfg["guess_next_at"] = number_next_at
+                changed = True
+
+            if (
+                cfg.get("guess_number") is not None
+                and cfg.get("guess_winner_id") is None
+                and started_at
+                and current_time - started_at >= MONIKA_CHALLENGE_DURATION_SECONDS
+            ):
+                cfg["guess_number"] = None
+                cfg["guess_started_at"] = 0
+                cfg["guess_winner_id"] = None
+                cfg["guess_user_cooldowns"] = {}
+                number_active = False
+                changed = True
+                await channel.send(embed=monika_guess_embed(
+                    "Monika izazov — Runda završena",
+                    ["> Vrijeme za pogađanje broja je isteklo."],
+                    "Sljedeća runda za 60 minuta",
+                ))
+
+            if not number_active and current_time >= number_next_at:
                 cfg["guess_number"] = random.randint(1, 100)
                 cfg["guess_started_at"] = current_time
+                cfg["guess_next_at"] = current_time + MONIKA_GUESS_INTERVAL_SECONDS
                 cfg["guess_winner_id"] = None
                 cfg["guess_user_cooldowns"] = {}
                 changed = True
@@ -1570,7 +1615,8 @@ async def monika_guess_loop():
                     [
                         "> Pogodi broj od **1 do 100**.",
                         "> Prvi član koji pogodi dobija **100 coin**.",
-                        "> Svaki član može pokušati jednom u **2 minute**.",
+                        "> Svaki član može pokušati samo **jednom u ovoj rundi**.",
+                        "> Runda traje **2 minute**.",
                         "> Odgovori samo brojem u ovom kanalu.",
                     ],
                     "Nagrada: 100 coin • Nova runda svakih 60 minuta",
@@ -1580,13 +1626,43 @@ async def monika_guess_loop():
             word_active = (
                 cfg.get("word_answer") is not None
                 and word_started_at
-                and current_time - word_started_at < MONIKA_WORD_INTERVAL_SECONDS
+                and cfg.get("word_winner_id") is None
+                and current_time - word_started_at < MONIKA_CHALLENGE_DURATION_SECONDS
             )
-            if not word_active:
+            word_next_at = int(cfg.get("word_next_at") or 0)
+            if not word_next_at:
+                word_next_at = (
+                    word_started_at + MONIKA_WORD_INTERVAL_SECONDS
+                    if word_started_at else current_time
+                )
+                cfg["word_next_at"] = word_next_at
+                changed = True
+
+            if (
+                cfg.get("word_answer") is not None
+                and cfg.get("word_winner_id") is None
+                and word_started_at
+                and current_time - word_started_at >= MONIKA_CHALLENGE_DURATION_SECONDS
+            ):
+                cfg["word_answer"] = None
+                cfg["word_hint"] = None
+                cfg["word_started_at"] = 0
+                cfg["word_winner_id"] = None
+                cfg["word_user_cooldowns"] = {}
+                word_active = False
+                changed = True
+                await channel.send(embed=monika_word_embed(
+                    "Monika izazov — Runda završena",
+                    ["> Vrijeme za pogađanje riječi je isteklo."],
+                    "Sljedeća runda za 70 minuta",
+                ))
+
+            if not word_active and current_time >= word_next_at:
                 answer, hint = random.choice(MONIKA_WORD_CHALLENGES)
                 cfg["word_answer"] = answer
                 cfg["word_hint"] = hint
                 cfg["word_started_at"] = current_time
+                cfg["word_next_at"] = current_time + MONIKA_WORD_INTERVAL_SECONDS
                 cfg["word_winner_id"] = None
                 cfg["word_user_cooldowns"] = {}
                 changed = True
@@ -1596,10 +1672,11 @@ async def monika_guess_loop():
                         "> Pogodi skrivenu riječ.",
                         f"> Trag: **{hint}**",
                         "> Prvi član koji pogodi dobija **100 coin**.",
-                        "> Svaki član može pokušati jednom u **20 minuta**.",
+                        "> Svaki član može pokušati samo **jednom u ovoj rundi**.",
+                        "> Runda traje **2 minute**.",
                         "> Pošalji samo jednu riječ u ovom kanalu.",
                     ],
-                    "Nagrada: 100 coin • Nova runda svakih 60 minuta",
+                    "Nagrada: 100 coin • Nova runda svakih 70 minuta",
                 ))
         if changed:
             save_data(data)
@@ -1609,17 +1686,19 @@ async def monika_handle_guess(message: discord.Message, data: dict, cfg: dict):
     """Obradi brojčani pokušaj u Monikinom kanalu."""
     if cfg.get("guess_number") is None or cfg.get("guess_winner_id") is not None:
         return False
+    started_at = int(cfg.get("guess_started_at") or 0)
+    if not started_at or now_ts() - started_at >= MONIKA_CHALLENGE_DURATION_SECONDS:
+        # Loop će poslati poruku o isteku; poruka koja stigne na granici
+        # runde ne smije biti prihvaćena dok loop ne očisti stanje.
+        return True
     raw = message.content.strip()
     if not raw.isdigit():
         return False
     guess = int(raw)
     target = int(cfg["guess_number"])
-    remaining = monika_user_on_cooldown(
-        cfg, "guess_user_cooldowns", message.author.id,
-        MONIKA_NUMBER_COOLDOWN_SECONDS,
-    )
-    if remaining:
-        save_data(data)
+    # Jedan pokušaj po članu i po rundi. Pogrešan pokušaj se pamti do kraja
+    # runde; nema dodatnog cooldowna od dvije minute.
+    if str(message.author.id) in cfg.setdefault("guess_user_cooldowns", {}):
         return True
     cfg.setdefault("guess_user_cooldowns", {})[str(message.author.id)] = now_ts()
     if guess < 1 or guess > 100:
@@ -1661,25 +1740,24 @@ async def monika_handle_guess(message: discord.Message, data: dict, cfg: dict):
     return True
 
 async def monika_handle_word(message: discord.Message, data: dict, cfg: dict):
-    """Obradi pogađanje riječi uz cooldown od 20 minuta po članu."""
+    """Obradi pogađanje riječi uz jedan pokušaj po članu i rundi."""
     answer = str(cfg.get("word_answer") or "").casefold()
     if not answer or cfg.get("word_winner_id") is not None:
         return False
+    started_at = int(cfg.get("word_started_at") or 0)
+    if not started_at or now_ts() - started_at >= MONIKA_CHALLENGE_DURATION_SECONDS:
+        return True
     guess = re.sub(r"\s+", " ", message.content.strip().casefold())
     if not guess or not guess.isalpha():
         return False
-    remaining = monika_user_on_cooldown(
-        cfg, "word_user_cooldowns", message.author.id,
-        MONIKA_WORD_COOLDOWN_SECONDS,
-    )
-    if remaining:
-        save_data(data)
+    # Jedan pokušaj po članu i po rundi.
+    if str(message.author.id) in cfg.setdefault("word_user_cooldowns", {}):
         return True
     cfg.setdefault("word_user_cooldowns", {})[str(message.author.id)] = now_ts()
     if guess != answer:
         save_data(data)
         # Namjerno nema odgovora na svaki pogrešan pokušaj, da igra ne
-        # zatrpa kanal. Novi pokušaj je dozvoljen nakon 20 minuta.
+        # zatrpa kanal. Novi pokušaj je dozvoljen tek u novoj rundi.
         return True
 
     cfg["word_winner_id"] = message.author.id
@@ -1850,9 +1928,7 @@ async def on_member_join(member: discord.Member):
             f"🌿 Pročitaj {pravila} i {chat}.\n"
             f"\n"
             f"💗 **Dobrodošao/la na party** — uzmi {chat}.\n"
-            f"🎶 Klikni na **PLAY** i ukrasi profil!\n"
-            f"\n"
-            f"Sada nas je **{member.guild.member_count or '?'}** članova!"
+            f"🎶 Klikni na **PLAY** i ukrasi profil!"
         ),
         color=_LP,
     )
@@ -4974,16 +5050,19 @@ class PomocView(discord.ui.View):
         await interaction.response.edit_message(view=self)
 
 async def send_pomoc_dm(ctx: commands.Context, embed: discord.Embed, view=None):
-    """Pošalji samo jednu pomoć poruku privatno."""
+    """Pošalji pomoć u DM; ako Discord blokira DM, prikaži je u kanalu."""
     try:
         await ctx.author.send(embed=embed, view=view)
         return True
-    except discord.Forbidden:
-        await ctx.send(embed=discord.Embed(
-            title="Pomoć nije mogla biti poslana u DM",
-            description="> Otvori privatne poruke na serveru pa ponovo upiši `.pomoc`.",
-            color=_LP,
-        ))
+    except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+        # Bot ne može zaobići korisnikove Discord privacy postavke. Umjesto
+        # beskonačne opomene, pomoć ipak ostaje dostupna u kanalu.
+        await ctx.send(
+            "Discord trenutno ne dozvoljava DM poruke ovom korisniku, "
+            "pa je pomoć prikazana ovdje.",
+            embed=embed,
+            view=None,
+        )
         return False
 
 @bot.command(name="pomoc")
@@ -5125,8 +5204,8 @@ async def pomoc(ctx: commands.Context, stranica: str = "1"):
         "> `/info-status` — Pregled Info podešavanja"
     ), inline=False)
     e.set_footer(text=f"Strana 1/3 • {BOT_NAME} {VERSION} • .pomoc 2 | .pomoc 3 za više komandi")
-    await send_pomoc_dm(ctx, e)
-    if stranica in ("1", "osnovno"):
+    poslato_u_dm = await send_pomoc_dm(ctx, e)
+    if poslato_u_dm and stranica in ("1", "osnovno"):
         # Jedan `.pomoc` šalje sva tri pregledna panela kao tri poruke.
         POMOC_BATCH_MODE = True
         try:
@@ -5503,7 +5582,10 @@ async def poruka(ctx: commands.Context, server_link: str = None):
     preskoceno = 0
     greske = 0
     for member in ctx.guild.members:
-        if member.bot or member.id == ctx.author.id:
+        # Vlasnik više nije izuzet: tako se komanda može provjeriti i na
+        # vlastitom nalogu. Discord i dalje može odbiti DM ako je korisnik
+        # isključio privatne poruke.
+        if member.bot:
             preskoceno += 1
             continue
         try:

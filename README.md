@@ -128,6 +128,10 @@ Welcome dugme radi ovako:
 - drugi pokušaji dobijaju objašnjenje da je dugme već iskorišteno
 - iskorišteni klikovi se čuvaju u `ljubav_data.json`
 
+Ako korisnik ima zatvorene privatne poruke, Discord ne dozvoljava botu da ih
+otvori. U tom slučaju `.pomoc` prikazuje pomoć u kanalu, a `.poruka` na kraju
+prikaže broj nedostupnih DM-ova.
+
 ## 5. Podešavanje Info/GWS & Events panela
 
 Podesi kanale:
@@ -251,9 +255,9 @@ Kada neko direktno označi Moniku, odgovara baš toj osobi uz kraći cooldown od
 U istom kanalu Monika pokreće izazove **Pogodi broj od 1 do 100** i
 **Pogodi riječ**. Novi broj se objavljuje svakih 60 minuta, a nova riječ
 svakih 70 minuta, kako se izazovi ne bi objavili jedan za drugim. Prvi član
-koji pogodi dobija 100 coin i čestitku sa tagom. Kod broja je pokušaj
-ograničen na jednom u 2 minute po članu, a kod riječi jednom u 20 minuta po
-članu. Aktivni broj, riječ, pobjednik i cooldowni čuvaju se u
+koji pogodi dobija 100 coin i čestitku sa tagom. Svaka runda traje dvije
+minute, a svaki član ima tačno jedan pokušaj po rundi. Aktivni broj, riječ,
+pobjednik i pokušaji čuvaju se u
 `ljubav_data.json`, pa se stanje nastavlja nakon restarta.
 
 Za isključivanje koristi:
@@ -446,7 +450,7 @@ drugom Replit procesu.
 
 ## 9. Podaci
 
-Bot sam pravi fajl:
+Bot sam pravi fajl pored `bot.py`:
 
 ```text
 ljubav_data.json
@@ -457,6 +461,10 @@ inventar, kuće, ribolov, podešeni kanali, Info panel i iskorištene welcome
 poruke.
 
 Redovno napravi backup tog fajla.
+
+Bot automatski čuva i `ljubav_data.json.bak`. Ako se glavni JSON ošteti zbog
+prekida procesa, pri sljedećem pokretanju pokušava vratiti posljednju sigurnu
+kopiju.
 
 ## 10. Provjera ovog paketa
 
