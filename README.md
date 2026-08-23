@@ -359,9 +359,10 @@ U podešenim kanalima za `counting`, `toplo-hladno`, `kaladont` ili
 Slash komande `/komande` i `/igre` se automatski registruju nakon pokretanja
 bota i prikazuju pregled prefix komandi i mini-igara.
 
-Komanda `.pomoc` jednim unosom šalje tri odvojene poruke/panela redom u
-privatni DM člana: `Pomoć 1/3`, `Pomoć 2/3` i `Pomoć 3/3`. Pojedinačne stranice
-se mogu poslati i komandama `.pomoc 2` ili `.pomoc 3`. Svaki član može
+Komanda `.pomoc` jednim unosom šalje jednu DM poruku sa tri stranice pomoći:
+`Pomoć 1/3`, `Pomoć 2/3` i `Pomoć 3/3`. Stranice se mijenjaju klikom na dugmad
+ispod embed poruke, kao mali navigacioni panel. Pojedinačna početna stranica
+se može otvoriti i komandama `.pomoc 2` ili `.pomoc 3`. Svaki član može
 pokrenuti najviše tri prikaza pomoći u 60 minuta; ograničenje se čuva u
 `ljubav_data.json` i nastavlja se nakon restarta. Ako su DM poruke zatvorene,
 bot će to prijaviti u kanalu.

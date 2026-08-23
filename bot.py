@@ -4862,16 +4862,129 @@ async def top_ribar(ctx: commands.Context):
 # ══════════════════════════════════════════════
 #   .pomoc — Sve komande
 # ══════════════════════════════════════════════
-async def send_pomoc_dm(ctx: commands.Context, embed: discord.Embed):
-    """Pošalji panel pomoći privatno; obavijesti u kanalu ako su DM poruke zatvorene."""
+def pomoc_pages():
+    """Kreiraj tri stranice pomoći koje se mijenjaju u istoj Discord poruci."""
+    return [
+        discord.Embed(
+            title="📖 Pomoć — Strana 1/3",
+            description=(
+                f"> **Prefix:** `{BOT_PREFIX}` | **Verzija:** {VERSION}\n\n"
+                "> **Ljubavni sistem**\n"
+                "> `.veza @Korisnik` — Prijedlog za vezu\n"
+                "> `.profil [@Korisnik]` — Ljubavni profil\n"
+                "> `.brak @Partner` — Prijedlog za brak\n"
+                "> `.prsten [@Partner]` — Prikaži ili odaberi prsten\n"
+                "> `.svadba` · `.obnova` · `.zakletva [tekst]`\n"
+                "> `.razvod` · `.datum` · `.godisnjica` · `.ljubomora`\n"
+                "> `.razina` · `.statistika` · `.djeca` · `.beba` · `.album`\n\n"
+                "> **Ljubavne aktivnosti**\n"
+                "> `.spavanje` · `.srce` · `.zagrljaj @Korisnik`\n"
+                "> `.poljubac @Korisnik` · `.ples @Korisnik`\n"
+                "> `.izlet` · `.vecera` · `.putovanje`"
+            ),
+            color=_LP,
+        ),
+        discord.Embed(
+            title="📖 Pomoć — Strana 2/3",
+            description=(
+                "> **Pokloni**\n"
+                "> `.poklon @Korisnik` — Slučajni poklon\n"
+                "> `.cvijece` · `.cokolada` · `.ruza` · `.ogrlica`\n"
+                "> `.sat` · `.parfem` · `.auto` · `.jahte`\n\n"
+                "> **Ekonomija**\n"
+                "> `.ekonomija` · `.rad` · `.plata` · `.novac`\n"
+                "> `.banka` · `.uplati <iznos>` · `.podigni <iznos>`\n"
+                "> `.transfer @Korisnik <iznos>` · `.market`\n"
+                "> `.kupi <predmet>` · `.pokloni @Korisnik <predmet>`\n"
+                "> `.casino coin <ulog>` · `.casino slot <ulog>`\n\n"
+                "> **Kuća**\n"
+                "> `.kuca` · `.stan` · `.soba` · `.namjestaj`\n"
+                "> `.kuhinja` · `.spavaca` · `.kupatilo` · `.vrt` · `.bazen` · `.garaza`"
+            ),
+            color=_LP,
+        ),
+        discord.Embed(
+            title="📖 Pomoć — Strana 3/3",
+            description=(
+                "> **Ribolov**\n"
+                "> `.pecanje` · `.ribnjak [@Korisnik]` · `.prodaj` · `.ribar`\n\n"
+                "> **Mini-igre**\n"
+                "> `.counting 1` — Zajedničko brojanje\n"
+                "> `.toplo-hladno [broj]` — Pogodi broj\n"
+                "> `.kaladont [riječ]` — Igra riječima\n"
+                "> `.pijte` · `.film` · `.istina` · `.izazov`\n"
+                "> `.ljubavni-test @Korisnik` · `.compatibility @Korisnik`\n\n"
+                "> **Rang-liste**\n"
+                "> `.topljubav` · `.topxp` · `.topbogati`\n"
+                "> `.topparovi` · `.topstanovi` · `.top-ribar`\n\n"
+                "> Klikni dugmad ispod poruke za promjenu stranice."
+            ),
+            color=_LP,
+        ),
+    ]
+
+class PomocView(discord.ui.View):
+    """Navigacija kroz pomoć u jednoj DM poruci."""
+    def __init__(self, pages, user_id: int, current: int = 0):
+        super().__init__(timeout=900)
+        self.pages = pages
+        self.user_id = user_id
+        self.current = current
+        self._refresh_buttons()
+
+    def _refresh_buttons(self):
+        for child in self.children:
+            if isinstance(child, discord.ui.Button) and child.custom_id == "pomoc_page":
+                child.label = f"{self.current + 1}/{len(self.pages)}"
+                child.disabled = True
+            elif isinstance(child, discord.ui.Button):
+                child.disabled = False
+        self.children[0].disabled = self.current == 0
+        self.children[2].disabled = self.current == len(self.pages) - 1
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "Ova navigacija pripada članu koji je zatražio pomoć.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary, custom_id="pomoc_previous")
+    async def previous(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.current -= 1
+        self._refresh_buttons()
+        await interaction.response.edit_message(embed=self.pages[self.current], view=self)
+
+    @discord.ui.button(label="1/3", style=discord.ButtonStyle.primary, custom_id="pomoc_page")
+    async def page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+
+    @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary, custom_id="pomoc_next")
+    async def next(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.current += 1
+        self._refresh_buttons()
+        await interaction.response.edit_message(embed=self.pages[self.current], view=self)
+
+    @discord.ui.button(label="✖", style=discord.ButtonStyle.danger, custom_id="pomoc_close")
+    async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(view=self)
+
+async def send_pomoc_dm(ctx: commands.Context, embed: discord.Embed, view=None):
+    """Pošalji samo jednu pomoć poruku privatno."""
     try:
-        await ctx.author.send(embed=embed)
+        await ctx.author.send(embed=embed, view=view)
+        return True
     except discord.Forbidden:
         await ctx.send(embed=discord.Embed(
             title="Pomoć nije mogla biti poslana u DM",
             description="> Otvori privatne poruke na serveru pa ponovo upiši `.pomoc`.",
             color=_LP,
         ))
+        return False
 
 @bot.command(name="pomoc")
 async def pomoc(ctx: commands.Context, stranica: str = "1"):
@@ -4890,6 +5003,20 @@ async def pomoc(ctx: commands.Context, stranica: str = "1"):
             ))
             return
         save_data(data)
+
+    # Nova verzija pomoći koristi jednu poruku i dugmad za listanje stranica.
+    # Stari blokovi ispod ostaju kao kompatibilnost za tekstualne stranice, ali
+    # ovaj povratak sprečava slanje tri odvojene poruke.
+    if stranica in ("1", "2", "3", "osnovno", "brak", "ekonomija", "ribolov", "zabava"):
+        pages = pomoc_pages()
+        page_index = 0
+        if stranica in ("2", "brak", "ekonomija"):
+            page_index = 1
+        elif stranica in ("3", "ribolov", "zabava"):
+            page_index = 2
+        view = PomocView(pages, ctx.author.id, page_index)
+        await send_pomoc_dm(ctx, pages[page_index], view)
+        return
 
     if stranica in ("2", "brak", "ekonomija"):
         e = discord.Embed(title="📖 Pomoc — Strana 2/3", color=_LP)
