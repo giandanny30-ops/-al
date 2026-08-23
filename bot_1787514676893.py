@@ -2074,7 +2074,7 @@ async def on_message(message: discord.Message):
         if command_name == "pomoc":
             if not await check_pomoc_channel(ctx):
                 return
-        elif not await check_login_channel(message):
+        elif command_name not in {"setlogin", "setpomoc", "setreport"} and not await check_login_channel(message):
             return
     # Jedna Discord poruka smije proizvesti najviše jedan odgovor igre.
     if message.id in PROCESSED_GAME_MESSAGE_IDS:
@@ -2359,6 +2359,23 @@ async def setpomoc(interaction: discord.Interaction, kanal: discord.TextChannel)
         description=f"> `.pomoc` je sada dostupna samo u {kanal.mention}.",
         color=_LP,
     ), ephemeral=True)
+
+@bot.command(name="setpomoc")
+@commands.has_permissions(administrator=True)
+async def setpomoc_prefix(ctx: commands.Context, kanal: discord.TextChannel = None):
+    """Prefix verzija podešavanja kanala za .pomoc."""
+    kanal = kanal or ctx.channel
+    if not ctx.guild:
+        await ctx.send("Ova komanda radi samo na serveru.", delete_after=8)
+        return
+    data = load_data()
+    get_kanali(data, ctx.guild.id)["pomoc"] = kanal.id
+    save_data(data)
+    await ctx.send(embed=discord.Embed(
+        title="Kanal za pomoć podešen",
+        description=f"> `.pomoc` je sada dostupna samo u {kanal.mention}.",
+        color=_LP,
+    ))
 
 @bot.tree.command(name="ukloni-kanal", description="[ADMIN] Ukloni ograničenje kanala")
 @app_commands.describe(tip="Vrsta komandi ili igre")
