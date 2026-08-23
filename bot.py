@@ -18,7 +18,7 @@ except ImportError:
 # ══════════════════════════════════════════════
 #              KONFIGURACIJA
 # ══════════════════════════════════════════════
-BOT_NAME   = "GIAN BOT"
+BOT_NAME   = "MONIKA BOT"
 VERSION    = "v4.0"
 TOKEN      = os.environ.get("DISCORD_TOKEN")
 BOT_PREFIX = "."
@@ -26,7 +26,7 @@ BOT_PREFIX = "."
 _LP = 0x2B2D31  # Sivo-crna dark boja za sve embed poruke
 
 # Custom emoji-ji iz Discord Developer Portala.
-# ID-jevi su vezani za aplikaciju GIAN BOT i koriste se bez tokena u kodu.
+# ID-jevi su vezani za aplikaciju MONIKA BOT i koriste se bez tokena u kodu.
 CUSTOM_EMOJI = {
     "wind":    "<:Wind:1517941435033194536>",
     "cloud":   "<:Cloud:1517941432942905521>",
@@ -603,6 +603,13 @@ def get_monika(data: dict, guild_id: int) -> dict:
     cfg.setdefault("guess_number", None)
     cfg.setdefault("guess_started_at", 0)
     cfg.setdefault("guess_winner_id", None)
+    cfg.setdefault("guess_user_cooldowns", {})
+    cfg.setdefault("word_answer", None)
+    cfg.setdefault("word_hint", None)
+    cfg.setdefault("word_started_at", 0)
+    cfg.setdefault("word_winner_id", None)
+    cfg.setdefault("word_user_cooldowns", {})
+    cfg.setdefault("last_reply_at", 0)
     return cfg
 
 def now_ts() -> int:
@@ -1400,6 +1407,12 @@ MONIKA_REPLIES = (
     "Vaša ekipa ima više zapleta nego dobra serija. Samo vam još nedostaje uvodna špica.",
     "Ne svađajte se oko toga ko je u pravu. Svi znamo da sam ja najbliže tome.",
     "Ovo zvuči kao odlična ideja. Zbog toga će vjerovatno neko za pet minuta napraviti haos.",
+    "Monika se javlja iz prve klupe: nastavite, ovo je bolje od većine serija.",
+    "Neko je upravo rekao nešto zanimljivo. Nemojte sada stati, tek sam se uključila.",
+    "Ako već pravimo haos, barem ga napravimo sa stilom.",
+    "Zapisujem sve. Ne pitajte zašto, samo nastavite razgovor.",
+    "Ovo je trenutak kada bih trebala dati ozbiljan savjet, ali mi je zabavnije ovako.",
+    "Imam pitanje za vas, ali prvo obećajte da nećete kriviti Moniku za odgovor.",
 )
 MONIKA_ROTATION_QUESTIONS = (
     "koja je tvoja omiljena pjesma ovih dana?",
@@ -1409,12 +1422,39 @@ MONIKA_ROTATION_QUESTIONS = (
     "da biraš jednu destinaciju za putovanje, gdje bi otišao/la?",
     "koji je tvoj skriveni talenat?",
     "šta ti je danas popravilo raspoloženje?",
+    "koji bi supermoć izabrao/la na jedan dan?",
+    "koja pjesma te uvijek vrati u dobro raspoloženje?",
+    "šta bi ponio/la na pusto ostrvo?",
+    "koji je najbolji kompliment koji si ikad dobio/la?",
+    "da možeš upoznati bilo koju poznatu osobu, koga bi izabrao/la?",
+    "koja je tvoja najjača osobina?",
+    "šta najviše cijeniš kod prijatelja?",
+    "koji je tvoj idealan vikend?",
+    "koju bi igru mogao/la igrati satima?",
+    "šta bi promijenio/la u svijetu kada bi mogao/la?",
 )
-# Monika čita poruke samo u kanalu koji je admin podesio, ali ne odgovara
-# na svaku poruku. Cooldown sprečava zatrpavanje kanala.
+# Riječi i tragovi za Monikin povremeni chat izazov.
+MONIKA_WORD_CHALLENGES = (
+    ("ljubav", "Osjećaj zbog kojeg je nastao cijeli ovaj bot."),
+    ("more", "Mjesto gdje se spajaju nebo i voda."),
+    ("muzika", "Nešto što možeš slušati i bez ekrana."),
+    ("prijatelj", "Osoba koja ostaje uz tebe i kada nije lako."),
+    ("putovanje", "Nešto što počinje pakovanjem kofera."),
+    ("osmijeh", "Često se pojavi kada je neko sretan."),
+    ("zvijezda", "Svijetli visoko iznad nas noću."),
+    ("vikend", "Dva dana koja mnogi čekaju cijele sedmice."),
+    ("pjesma", "Ima stihove, melodiju ili oboje."),
+    ("avantura", "Uzbudljivo iskustvo koje se pamti."),
+)
+# Monika čita poruke samo u kanalu koji je admin podesio. Odgovori imaju
+# cooldown, a stanje izazova i vrijeme posljednjeg odgovora se čuvaju u JSON-u.
 MONIKA_COOLDOWN_SECONDS = 180
+MONIKA_TAG_COOLDOWN_SECONDS = 30
 MONIKA_LAST_REPLY = {}
 MONIKA_GUESS_INTERVAL_SECONDS = 60 * 60
+MONIKA_WORD_INTERVAL_SECONDS = 70 * 60
+MONIKA_NUMBER_COOLDOWN_SECONDS = 2 * 60
+MONIKA_WORD_COOLDOWN_SECONDS = 20 * 60
 MONIKA_GUESS_TASK = None
 POMOC_BATCH_MODE = False
 
@@ -1455,11 +1495,45 @@ def monika_rotation_text(member: discord.Member) -> str:
         f"{question.capitalize()}"
     )
 
+def monika_tag_text(member: discord.Member) -> str:
+    replies = (
+        "Tu sam, nemoj odmah da me taguješ kao da sam dežurna služba. "
+        "Reci, šta se priča?",
+        "Vidim te, stigla sam. Hajde, postavi pitanje — Monika sluša.",
+        "Evo mene! Ako želiš razgovor, kreni slobodno. Samo bez dosadnih tema.",
+        "Tagovana sam i sada nema bježanja. Šta ima kod tebe?",
+        "Tu sam, {name}. Imaš moju punu pažnju — za sada.",
+        "Monika online. Pričaj sa mnom, ali znaj da ću imati svoje mišljenje.",
+    )
+    return random.choice(replies).format(name=member.display_name)
+
 def monika_guess_embed(title: str, lines, footer: str = None):
     embed = discord.Embed(title=title, description="\n".join(lines), color=_LP)
     if footer:
         embed.set_footer(text=footer)
     return embed
+
+def monika_user_on_cooldown(cfg: dict, key: str, user_id: int, seconds: int) -> int:
+    """Vrati preostale sekunde pokušaja i očisti stare unose."""
+    now = now_ts()
+    cooldowns = cfg.setdefault(key, {})
+    cleaned = {}
+    remaining = 0
+    for uid, timestamp in cooldowns.items():
+        try:
+            age = now - int(timestamp)
+        except (TypeError, ValueError):
+            continue
+        if age < seconds:
+            cleaned[str(uid)] = int(timestamp)
+    cfg[key] = cleaned
+    timestamp = cleaned.get(str(user_id))
+    if timestamp is not None:
+        remaining = max(1, seconds - (now - timestamp))
+    return remaining
+
+def monika_word_embed(title: str, lines, footer: str = None):
+    return monika_guess_embed(title, lines, footer)
 
 async def monika_guess_loop():
     """Objavi novi izazov svakih 60 minuta u podešenom Monika kanalu."""
@@ -1479,23 +1553,54 @@ async def monika_guess_loop():
                 and started_at
                 and current_time - started_at < MONIKA_GUESS_INTERVAL_SECONDS
             ):
-                continue
+                number_active = True
+            else:
+                number_active = False
             channel = guild.get_channel(channel_id)
             if channel is None or not hasattr(channel, "send"):
                 continue
-            cfg["guess_number"] = random.randint(1, 100)
-            cfg["guess_started_at"] = current_time
-            cfg["guess_winner_id"] = None
-            changed = True
-            await channel.send(embed=monika_guess_embed(
-                "Monika izazov",
-                [
-                    "> Pogodi broj od **1 do 100**.",
-                    "> Prvi član koji pogodi dobija **100 coin**.",
-                    "> Odgovori samo brojem u ovom kanalu.",
-                ],
-                "Nagrada: 100 coin • Nova runda svakih 60 minuta",
-            ))
+            if not number_active:
+                cfg["guess_number"] = random.randint(1, 100)
+                cfg["guess_started_at"] = current_time
+                cfg["guess_winner_id"] = None
+                cfg["guess_user_cooldowns"] = {}
+                changed = True
+                await channel.send(embed=monika_guess_embed(
+                    "Monika izazov — Pogodi broj",
+                    [
+                        "> Pogodi broj od **1 do 100**.",
+                        "> Prvi član koji pogodi dobija **100 coin**.",
+                        "> Svaki član može pokušati jednom u **2 minute**.",
+                        "> Odgovori samo brojem u ovom kanalu.",
+                    ],
+                    "Nagrada: 100 coin • Nova runda svakih 60 minuta",
+                ))
+
+            word_started_at = int(cfg.get("word_started_at") or 0)
+            word_active = (
+                cfg.get("word_answer") is not None
+                and word_started_at
+                and current_time - word_started_at < MONIKA_WORD_INTERVAL_SECONDS
+            )
+            if not word_active:
+                answer, hint = random.choice(MONIKA_WORD_CHALLENGES)
+                cfg["word_answer"] = answer
+                cfg["word_hint"] = hint
+                cfg["word_started_at"] = current_time
+                cfg["word_winner_id"] = None
+                cfg["word_user_cooldowns"] = {}
+                changed = True
+                await channel.send(embed=monika_word_embed(
+                    "Monika izazov — Pogodi riječ",
+                    [
+                        "> Pogodi skrivenu riječ.",
+                        f"> Trag: **{hint}**",
+                        "> Prvi član koji pogodi dobija **100 coin**.",
+                        "> Svaki član može pokušati jednom u **20 minuta**.",
+                        "> Pošalji samo jednu riječ u ovom kanalu.",
+                    ],
+                    "Nagrada: 100 coin • Nova runda svakih 60 minuta",
+                ))
         if changed:
             save_data(data)
         await asyncio.sleep(60)
@@ -1509,12 +1614,21 @@ async def monika_handle_guess(message: discord.Message, data: dict, cfg: dict):
         return False
     guess = int(raw)
     target = int(cfg["guess_number"])
+    remaining = monika_user_on_cooldown(
+        cfg, "guess_user_cooldowns", message.author.id,
+        MONIKA_NUMBER_COOLDOWN_SECONDS,
+    )
+    if remaining:
+        save_data(data)
+        return True
+    cfg.setdefault("guess_user_cooldowns", {})[str(message.author.id)] = now_ts()
     if guess < 1 or guess > 100:
         await message.channel.send(embed=monika_guess_embed(
             "Monika izazov",
             ["> Broj mora biti između **1 i 100**."],
             "Pokušaj ponovo",
         ))
+        save_data(data)
         return True
     if guess != target:
         smjer = "veći" if guess < target else "manji"
@@ -1523,6 +1637,7 @@ async def monika_handle_guess(message: discord.Message, data: dict, cfg: dict):
             [f"> Nije taj broj. Probaj broj koji je **{smjer}**."],
             "Runda je još aktivna",
         ))
+        save_data(data)
         return True
 
     cfg["guess_winner_id"] = message.author.id
@@ -1537,6 +1652,48 @@ async def monika_handle_guess(message: discord.Message, data: dict, cfg: dict):
                 "> Nagrada: **+100 coin**",
             ],
             "Čestitamo pobjedniku!",
+        ),
+        allowed_mentions=discord.AllowedMentions(
+            users=[message.author],
+            replied_user=False,
+        ),
+    )
+    return True
+
+async def monika_handle_word(message: discord.Message, data: dict, cfg: dict):
+    """Obradi pogađanje riječi uz cooldown od 20 minuta po članu."""
+    answer = str(cfg.get("word_answer") or "").casefold()
+    if not answer or cfg.get("word_winner_id") is not None:
+        return False
+    guess = re.sub(r"\s+", " ", message.content.strip().casefold())
+    if not guess or not guess.isalpha():
+        return False
+    remaining = monika_user_on_cooldown(
+        cfg, "word_user_cooldowns", message.author.id,
+        MONIKA_WORD_COOLDOWN_SECONDS,
+    )
+    if remaining:
+        save_data(data)
+        return True
+    cfg.setdefault("word_user_cooldowns", {})[str(message.author.id)] = now_ts()
+    if guess != answer:
+        save_data(data)
+        # Namjerno nema odgovora na svaki pogrešan pokušaj, da igra ne
+        # zatrpa kanal. Novi pokušaj je dozvoljen nakon 20 minuta.
+        return True
+
+    cfg["word_winner_id"] = message.author.id
+    wallet = get_ekonomija(data, message.author.id)
+    wallet["novac"] += 100
+    save_data(data)
+    await message.channel.send(
+        embed=monika_word_embed(
+            "Monika čestita",
+            [
+                f"> {message.author.mention} je pogodio/la riječ **{answer}**!",
+                "> Nagrada: **+100 coin**",
+            ],
+            "Pobjednik je pronađen!",
         ),
         allowed_mentions=discord.AllowedMentions(
             users=[message.author],
@@ -1598,31 +1755,49 @@ async def on_message(message: discord.Message):
             if monika_cfg.get("channel_id") == channel_id:
                 if await monika_handle_guess(message, data, monika_cfg):
                     return
+                if await monika_handle_word(message, data, monika_cfg):
+                    return
         # Monika radi samo u kanalu koji je administrator uključio.
         # Ne presreće prefix komande i ne odgovara na svaku običnu poruku.
         if not message.content.startswith(BOT_PREFIX):
             data = load_data()
             monika_cfg = get_monika(data, message.guild.id) if message.guild else {}
-            if (
-                monika_cfg.get("channel_id") == message.channel.id
-                and monika_should_reply(message)
-                and now_ts() - MONIKA_LAST_REPLY.get(message.channel.id, 0)
-                >= MONIKA_COOLDOWN_SECONDS
-            ):
-                MONIKA_LAST_REPLY[message.channel.id] = now_ts()
-                next_member = monika_next_member(message.guild, monika_cfg)
-                save_data(data)
-                if next_member:
-                    await message.channel.send(
-                        monika_rotation_text(next_member),
-                        allowed_mentions=discord.AllowedMentions(
-                            users=[next_member],
-                            replied_user=False,
-                        ),
-                    )
-                else:
-                    await message.channel.send(random.choice(MONIKA_REPLIES))
-                return
+            if monika_cfg.get("channel_id") == message.channel.id and monika_should_reply(message):
+                now = now_ts()
+                is_tag = bot.user in message.mentions if bot.user else False
+                cooldown = MONIKA_TAG_COOLDOWN_SECONDS if is_tag else MONIKA_COOLDOWN_SECONDS
+                last_reply = max(
+                    int(monika_cfg.get("last_reply_at") or 0),
+                    MONIKA_LAST_REPLY.get(message.channel.id, 0),
+                )
+                if now - last_reply >= cooldown:
+                    MONIKA_LAST_REPLY[message.channel.id] = now
+                    monika_cfg["last_reply_at"] = now
+                    save_data(data)
+                    if is_tag:
+                        # Kada je direktno tagovana, Monika odgovara baš toj
+                        # osobi, umjesto da pitanje šalje sljedećem članu.
+                        await message.channel.send(
+                            monika_tag_text(message.author),
+                            allowed_mentions=discord.AllowedMentions(
+                                users=[message.author],
+                                replied_user=False,
+                            ),
+                        )
+                    else:
+                        next_member = monika_next_member(message.guild, monika_cfg)
+                        save_data(data)
+                        if next_member:
+                            await message.channel.send(
+                                monika_rotation_text(next_member),
+                                allowed_mentions=discord.AllowedMentions(
+                                    users=[next_member],
+                                    replied_user=False,
+                                ),
+                            )
+                        else:
+                            await message.channel.send(random.choice(MONIKA_REPLIES))
+                    return
     await bot.process_commands(message)
 
 @bot.event
@@ -5233,9 +5408,9 @@ async def opis_slash(interaction: discord.Interaction):
     # u naslov sa dodatnom ikonom. Uputstvo namjerno nema emoji-je.
     embeds = [
         discord.Embed(
-            title="• GIAN BOT — Uputstvo 1/7",
+            title="• MONIKA BOT — Uputstvo 1/7",
             description=(
-                "> **Dobrodošli u uputstvo za članske komande GIAN BOT-a.**\n"
+                "> **Dobrodošli u uputstvo za članske komande MONIKA BOT-a.**\n"
                 ">\n"
                 "> Ovaj pregled objašnjava komande koje članovi mogu koristiti za druženje, "
                 "ljubavne odnose, virtuelnu ekonomiju, "
@@ -5251,7 +5426,7 @@ async def opis_slash(interaction: discord.Interaction):
             color=_LP,
         ),
         discord.Embed(
-            title="• GIAN BOT — Ljubav i profil 2/7",
+            title="• MONIKA BOT — Ljubav i profil 2/7",
             description=(
                 "> **Ljubavni sistem**\n"
                 "> `.veza @Korisnik` — Pošalji prijedlog za vezu.\n"
@@ -5274,7 +5449,7 @@ async def opis_slash(interaction: discord.Interaction):
             color=_LP,
         ),
         discord.Embed(
-            title="• GIAN BOT — Bodovi i aktivnosti 3/7",
+            title="• MONIKA BOT — Bodovi i aktivnosti 3/7",
             description=(
                 "> **Ljubavni bodovi, XP i aktivnosti**\n"
                 "> `.spavanje` — Dodaj ljubavne bodove nakon odmora.\n"
@@ -5297,7 +5472,7 @@ async def opis_slash(interaction: discord.Interaction):
             color=_LP,
         ),
         discord.Embed(
-            title="• GIAN BOT — Ekonomija 4/7",
+            title="• MONIKA BOT — Ekonomija 4/7",
             description=(
                 "> **Novac, banka i market**\n"
                 "> `.ekonomija` — Brzi pregled novca i ekonomskih komandi.\n"
@@ -5320,7 +5495,7 @@ async def opis_slash(interaction: discord.Interaction):
             color=_LP,
         ),
         discord.Embed(
-            title="• GIAN BOT — Kuća i ribolov 5/7",
+            title="• MONIKA BOT — Kuća i ribolov 5/7",
             description=(
                 "> **Kuća, sobe i ribolov**\n"
                 "> `.kuca` — Kupi kuću ako imaš dovoljno novca.\n"
@@ -5339,7 +5514,7 @@ async def opis_slash(interaction: discord.Interaction):
             color=_LP,
         ),
         discord.Embed(
-            title="• GIAN BOT — Mini-igre 6/7",
+            title="• MONIKA BOT — Mini-igre 6/7",
             description=(
                 "> **Igre za kanal i članove**\n"
                 "> `.counting 1` — Započni brojanje; zatim se šalje sljedeći broj.\n"
@@ -5361,7 +5536,7 @@ async def opis_slash(interaction: discord.Interaction):
             color=_LP,
         ),
         discord.Embed(
-            title="• GIAN BOT — Rang-liste i pomoć 7/7",
+            title="• MONIKA BOT — Rang-liste i pomoć 7/7",
             description=(
                 "> **Rang-liste**\n"
                 "> `.topljubav` — Najviše ljubavnih bodova.\n"

@@ -1,4 +1,4 @@
-# GIAN BOT Discord Bot
+# MONIKA BOT Discord Bot
 
 Ovo je kompletan Discord bot sa ljubavnim sistemom, virtuelnom ekonomijom,
 kućama za parove, ribolovom, rang-listama, welcome panelom i Info/GWS & Events
@@ -242,13 +242,19 @@ Administrator može uključiti Moniku u određenom tekstualnom kanalu:
 
 Ako kanal nije naveden, koristi se kanal u kojem je komanda pokrenuta.
 Monika prati samo taj jedan kanal, ali ne odgovara na svaku poruku i ne
-presreće prefix komande. Kada prepozna određeni dio zabavne riječi ili je neko
-označi, najviše jednom u 3 minute taguje sljedećeg člana po abecedi i postavlja
-mu pitanje. Red se čuva u `ljubav_data.json` i nastavlja se u krug kroz članove.
+presreće prefix komande. Kada prepozna određeni dio zabavne riječi, najviše
+jednom u 3 minute taguje sljedećeg člana po abecedi i postavlja mu pitanje.
+Kada neko direktno označi Moniku, odgovara baš toj osobi uz kraći cooldown od
+30 sekundi. Red, vrijeme posljednjeg odgovora i aktivni izazovi čuvaju se u
+`ljubav_data.json` i nastavljaju se nakon restarta.
 
-U istom kanalu Monika pokreće i izazov **Pogodi broj od 1 do 100**. Novi izazov
-se objavljuje svakih 60 minuta, a prvi član koji pogodi dobija 100 coin i
-čestitku sa tagom. Aktivni broj i pobjednik se čuvaju u `ljubav_data.json`.
+U istom kanalu Monika pokreće izazove **Pogodi broj od 1 do 100** i
+**Pogodi riječ**. Novi broj se objavljuje svakih 60 minuta, a nova riječ
+svakih 70 minuta, kako se izazovi ne bi objavili jedan za drugim. Prvi član
+koji pogodi dobija 100 coin i čestitku sa tagom. Kod broja je pokušaj
+ograničen na jednom u 2 minute po članu, a kod riječi jednom u 20 minuta po
+članu. Aktivni broj, riječ, pobjednik i cooldowni čuvaju se u
+`ljubav_data.json`, pa se stanje nastavlja nakon restarta.
 
 Za isključivanje koristi:
 
@@ -496,7 +502,7 @@ restartuj bota.
 
 Naslovi embedova se automatski prebacuju u prvi blockquote red unutar
 teksta embed-a, umjesto posebnog Discord naslovnog reda. Ako naslov nema
-ikonu, bot je dodaje ispred naslova. Iz footera se uklanjaju `GIAN BOT` i
+ikonu, bot je dodaje ispred naslova. Iz footera se uklanjaju `MONIKA BOT` i
 verzija, pa cooldown ostaje samo kao `Cooldown: 24h`.
 
 Važno:
