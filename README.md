@@ -54,6 +54,12 @@ Na Replitu napravi Secret/Environment Variable pod imenom:
 DISCORD_TOKEN
 ```
 
+Za trenutno prikazivanje slash komandi na jednom serveru dodaj i javnu
+environment varijablu `DISCORD_GUILD_ID` sa ID-em tog Discord servera. Bez
+nje se komande registruju globalno, a Discord može kasniti do oko sat vremena.
+Prefix komande sa tačkom nisu automatski slash komande; u `/` meniju se
+prikazuju samo komande definisane kao slash komande.
+
 ## 3. Discord Developer Portal
 
 U bot podešavanjima uključi:

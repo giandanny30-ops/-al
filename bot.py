@@ -23,6 +23,10 @@ BOT_NAME   = "MONIKA BOT"
 VERSION    = "v4.0"
 TOKEN      = os.environ.get("DISCORD_TOKEN")
 BOT_PREFIX = "."
+# Ako je postavljen ID servera, slash komande se sinhronizuju odmah na tom
+# serveru. Bez toga Discord globalnu sinhronizaciju može prikazivati sa
+# zakašnjenjem do oko sat vremena.
+DISCORD_GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "").strip()
 
 _LP = 0x2B2D31  # Sivo-crna dark boja za sve embed poruke
 
@@ -2200,7 +2204,19 @@ async def on_message(message: discord.Message):
 async def on_ready():
     global PERSISTENT_VIEWS_REGISTERED, MONIKA_GUESS_TASK
     await load_application_emojis()
-    await bot.tree.sync()
+    if DISCORD_GUILD_ID.isdigit():
+        guild = discord.Object(id=int(DISCORD_GUILD_ID))
+        synced = await bot.tree.sync(guild=guild)
+        print(
+            f"[SLASH] Sinhronizovano {len(synced)} komandi odmah za server "
+            f"{DISCORD_GUILD_ID}."
+        )
+    else:
+        synced = await bot.tree.sync()
+        print(
+            f"[SLASH] Globalno sinhronizovano {len(synced)} komandi. "
+            "Za trenutno prikazivanje postavi DISCORD_GUILD_ID."
+        )
     if not PERSISTENT_VIEWS_REGISTERED:
         bot.add_view(InfoView())
         bot.add_view(StaffPanelView())
