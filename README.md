@@ -414,6 +414,21 @@ U podešenim kanalima za `counting`, `toplo-hladno`, `kaladont` ili
 Slash komande `/komande` i `/igre` se automatski registruju nakon pokretanja
 bota i prikazuju pregled prefix komandi i mini-igara.
 
+Sve prefix komande se dodatno registruju i u `/` meniju. Komande koje već
+imaju posebnu slash verziju koriste tipizirana polja, a ostale koriste
+opcionalno polje `unos`, na primjer:
+
+```text
+/profil
+/veza unos:@Korisnik
+/transfer unos:@Korisnik 500
+/casino unos:coin 50
+```
+
+Slash verzija poziva isti kod i ista ograničenja kao prefix verzija. Članovi
+zato mogu koristiti samo komande koje im dozvole i podešeni kanali dopuštaju,
+a vlasnik i administratori vide kompletan `/` meni.
+
 Komanda `.pomoc` jednim unosom šalje jednu DM poruku sa tri stranice pomoći:
 `Pomoć 1/3`, `Pomoć 2/3` i `Pomoć 3/3`. Stranice se mijenjaju klikom na dugmad
 ispod embed poruke, kao mali navigacioni panel. Pojedinačna početna stranica

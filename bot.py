@@ -10,6 +10,7 @@ from discord.ext import commands
 from discord import app_commands
 from datetime import datetime, timezone, timedelta
 from functools import lru_cache
+from types import SimpleNamespace
 
 try:
     from wordfreq import zipf_frequency
@@ -2206,11 +2207,18 @@ async def on_ready():
     await load_application_emojis()
     if DISCORD_GUILD_ID.isdigit():
         guild = discord.Object(id=int(DISCORD_GUILD_ID))
+        # Komande su definisane globalno. Prije guild sync-a moraju se kopirati
+        # na konkretan server; inače Discord može prikazati staru listu ili
+        # praznu guild listu iako je bot online.
+        bot.tree.copy_global_to(guild=guild)
         synced = await bot.tree.sync(guild=guild)
         print(
             f"[SLASH] Sinhronizovano {len(synced)} komandi odmah za server "
             f"{DISCORD_GUILD_ID}."
         )
+        print("[SLASH] Komande: " + ", ".join(
+            command.name for command in synced
+        ))
     else:
         synced = await bot.tree.sync()
         print(
@@ -6358,6 +6366,80 @@ async def igre_slash(interaction: discord.Interaction):
         "Prefix svih igara: .",
     )
     await interaction.response.send_message(embed=e)
+
+# ══════════════════════════════════════════════
+#   PREFIX KOMANDE KAO SLASH KOMANDE
+# ══════════════════════════════════════════════
+def register_prefix_slash_commands():
+    """Objavi prefix komande i u / meniju bez dupliranja postojećih.
+
+    Postojeće slash komande imaju posebne, tipizirane opcije. Za preostale
+    prefix komande koristi se opcionalno polje ``unos``; sadržaj prolazi kroz
+    isti discord.py parser, konvertere, dozvole i error handler kao i komanda
+    sa tačkom. Tako članovi zadržavaju postojeće prefix dozvole, a vlasnik
+    dobija kompletan pregled u slash meniju.
+    """
+    existing = {
+        command.name
+        for command in bot.tree.get_commands()
+    }
+    added = 0
+
+    for prefix_command in list(bot.commands):
+        name = prefix_command.name.lower()
+        if name in existing or not re.fullmatch(r"[a-z0-9_-]{1,32}", name):
+            continue
+
+        def make_slash_callback(command):
+            async def slash_callback(
+                interaction: discord.Interaction,
+                unos: str = "",
+            ):
+                if not interaction.guild or not interaction.channel:
+                    await interaction.response.send_message(
+                        "Ova komanda radi samo na serveru.", ephemeral=True
+                    )
+                    return
+                await interaction.response.defer()
+                content = f"{BOT_PREFIX}{command.name}"
+                if unos.strip():
+                    content += f" {unos.strip()}"
+                # Minimalna poruka dovoljna je za Context/get_context; komanda
+                # se zatim izvršava kroz standardni discord.py command pipeline.
+                fake_message = SimpleNamespace(
+                    id=now_ts(),
+                    content=content,
+                    author=interaction.user,
+                    channel=interaction.channel,
+                    guild=interaction.guild,
+                    attachments=[],
+                    embeds=[],
+                    mentions=[],
+                    role_mentions=[],
+                    channel_mentions=[],
+                    reference=None,
+                    created_at=datetime.now(timezone.utc),
+                )
+                ctx = await bot.get_context(fake_message)
+                await bot.invoke(ctx)
+            return slash_callback
+
+        slash_callback = make_slash_callback(prefix_command)
+
+        slash_callback.__name__ = f"slash_{name.replace('-', '_')}"
+        slash_command = app_commands.Command(
+            name=name,
+            description=f"Slash verzija .{name}"[:100],
+            callback=slash_callback,
+        )
+        bot.tree.add_command(slash_command)
+        existing.add(name)
+        added += 1
+
+    print(f"[SLASH] Dodato {added} prefix komandi u / meni.")
+
+
+register_prefix_slash_commands()
 
 # ══════════════════════════════════════════════
 #              POKRETANJE — Auto-reconnect
