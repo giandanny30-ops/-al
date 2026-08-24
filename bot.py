@@ -347,6 +347,7 @@ def load_data() -> dict:
         "support": {},
         "monika": {},
         "pomoc_usage": {},
+        "giveaways": {},
     }
     for data_path in (DATA_FILE, DATA_BACKUP_FILE):
         if not os.path.exists(data_path):
@@ -510,6 +511,8 @@ def get_kanali(data: dict, guild_id: int) -> dict:
             "toplo_hladno": None,
             "kaladont": None,
             "casino": None,
+            "pomoc": None,
+            "login": None,
         }
     defaults = {
         "ljubav": None,
@@ -518,6 +521,8 @@ def get_kanali(data: dict, guild_id: int) -> dict:
         "toplo_hladno": None,
         "kaladont": None,
         "casino": None,
+        "pomoc": None,
+        "login": None,
     }
     for tip, value in defaults.items():
         if tip not in data["kanali"][key]:
@@ -585,6 +590,8 @@ def get_support(data: dict, guild_id: int) -> dict:
             "staff_role_id": None,
             "ticket_category_id": None,
             "ticket_panel_channel_id": None,
+            "report_category_id": None,
+            "report_panel_channel_id": None,
         }
     cfg = data["support"][key]
     defaults = {
@@ -592,6 +599,8 @@ def get_support(data: dict, guild_id: int) -> dict:
         "staff_role_id": None,
         "ticket_category_id": None,
         "ticket_panel_channel_id": None,
+        "report_category_id": None,
+        "report_panel_channel_id": None,
     }
     for k, v in defaults.items():
         if k not in cfg:
@@ -670,6 +679,40 @@ async def check_kanal(ctx: commands.Context, tip: str) -> bool:
         ))
         return False
     return True
+
+async def check_login_channel(message: discord.Message) -> bool:
+    """Ako je podešen login kanal, prefix komande rade samo tamo."""
+    if not message.guild or not message.content.startswith(BOT_PREFIX):
+        return True
+    channels = get_kanali(load_data(), message.guild.id)
+    login_id = channels.get("login")
+    if not login_id or message.channel.id == login_id:
+        return True
+    channel = message.guild.get_channel(login_id)
+    mention = channel.mention if channel else f"<#{login_id}>"
+    await message.channel.send(embed=discord.Embed(
+        title="Komande su zaključane",
+        description=f"> Sve komande bota možeš koristiti samo u kanalu {mention}.",
+        color=_LP,
+    ))
+    return False
+
+async def check_pomoc_channel(ctx: commands.Context) -> bool:
+    """Pomoć je dostupna samo u kanalu koji je postavio administrator."""
+    if not ctx.guild:
+        return True
+    channels = get_kanali(load_data(), ctx.guild.id)
+    pomoc_id = channels.get("pomoc")
+    if not pomoc_id or ctx.channel.id == pomoc_id:
+        return True
+    channel = ctx.guild.get_channel(pomoc_id)
+    mention = channel.mention if channel else f"<#{pomoc_id}>"
+    await ctx.send(embed=discord.Embed(
+        title="Pomoć je u posebnom kanalu",
+        description=f"> Komandu `.pomoc` upiši u kanalu {mention}.",
+        color=_LP,
+    ))
+    return False
 
 # ══════════════════════════════════════════════
 #              POMOCNE FUNKCIJE
@@ -876,6 +919,31 @@ intents.members         = True
 intents.reactions       = True
 
 bot = commands.Bot(command_prefix=BOT_PREFIX, intents=intents, help_command=None)
+
+async def _tree_login_check(interaction: discord.Interaction) -> bool:
+    """Primijeni /setlogin i na slash komande, uz izuzetke za podešavanje."""
+    if not interaction.guild or not interaction.channel:
+        return True
+    command_name = getattr(getattr(interaction, "command", None), "name", "")
+    if command_name in {"setlogin", "setloging", "setpomoc", "setreport"}:
+        return True
+    channels = get_kanali(load_data(), interaction.guild.id)
+    login_id = channels.get("login")
+    if not login_id or interaction.channel.id == login_id:
+        return True
+    channel = interaction.guild.get_channel(login_id)
+    mention = channel.mention if channel else f"<#{login_id}>"
+    await interaction.response.send_message(
+        embed=discord.Embed(
+            title="Komande su zaključane",
+            description=f"> Ovu komandu koristi u kanalu {mention}.",
+            color=_LP,
+        ),
+        ephemeral=True,
+    )
+    return False
+
+bot.tree.interaction_check = _tree_login_check
 
 # Pamti welcome poruke koje su već dobile jednu dobrodošlicu.
 # Svaka welcome poruka može imati samo jedan uspješan klik.
@@ -1398,6 +1466,128 @@ class TicketPanelView(discord.ui.View):
             content=f"✅ Tvoj tiket je otvoren: {ticket_channel.mention}"
         )
 
+class ReportCloseView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Zatvori report",
+        emoji=discord.PartialEmoji.from_str(CUSTOM_EMOJI["lock"]),
+        style=discord.ButtonStyle.danger,
+        custom_id="squad_report_close",
+    )
+    async def close_report(self, interaction: discord.Interaction, button):
+        if not interaction.guild or not interaction.channel:
+            await interaction.response.send_message("Report više nije dostupan.", ephemeral=True)
+            return
+        topic = getattr(interaction.channel, "topic", "") or ""
+        if not topic.startswith("squad-report:"):
+            await interaction.response.send_message("Ovo nije report kanal.", ephemeral=True)
+            return
+        try:
+            owner_id = int(topic.split(":", 1)[1])
+        except (TypeError, ValueError):
+            owner_id = None
+        data = load_data()
+        cfg = get_support(data, interaction.guild.id)
+        role = interaction.guild.get_role(cfg.get("staff_role_id")) if cfg.get("staff_role_id") else None
+        is_staff = (
+            interaction.user.guild_permissions.administrator
+            or interaction.user.guild_permissions.manage_channels
+            or (role and role in getattr(interaction.user, "roles", []))
+        )
+        if interaction.user.id != owner_id and not is_staff:
+            await interaction.response.send_message(
+                "Samo autor reporta ili staff može zatvoriti report.", ephemeral=True
+            )
+            return
+        await interaction.response.send_message("Report se zatvara...", ephemeral=True)
+        await asyncio.sleep(1)
+        try:
+            await interaction.channel.delete(reason="Report zatvoren")
+        except discord.Forbidden:
+            pass
+
+class ReportPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Prijavi korisnika",
+        emoji=discord.PartialEmoji.from_str(CUSTOM_EMOJI["alert"]),
+        style=discord.ButtonStyle.danger,
+        custom_id="squad_report_open",
+    )
+    async def open_report(self, interaction: discord.Interaction, button):
+        if not interaction.guild:
+            await interaction.response.send_message("Report radi samo na serveru.", ephemeral=True)
+            return
+        existing = next(
+            (
+                ch for ch in interaction.guild.text_channels
+                if (getattr(ch, "topic", "") or "") == f"squad-report:{interaction.user.id}"
+            ),
+            None,
+        )
+        if existing:
+            await interaction.response.send_message(
+                f"Već imaš otvoren report: {existing.mention}", ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        data = load_data()
+        cfg = get_support(data, interaction.guild.id)
+        category = (
+            interaction.guild.get_channel(cfg.get("report_category_id"))
+            if cfg.get("report_category_id") else getattr(interaction.channel, "category", None)
+        )
+        role = interaction.guild.get_role(cfg.get("staff_role_id")) if cfg.get("staff_role_id") else None
+        safe_name = re.sub(r"[^a-z0-9-]+", "-", interaction.user.name.lower()).strip("-")[:20] or str(interaction.user.id)
+        overwrites = {
+            interaction.guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            interaction.user: discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True, attach_files=True
+            ),
+        }
+        if role:
+            overwrites[role] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True, manage_messages=True
+            )
+        if interaction.guild.me:
+            overwrites[interaction.guild.me] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True,
+                manage_channels=True, manage_messages=True
+            )
+        try:
+            report_channel = await interaction.guild.create_text_channel(
+                name=f"report-{safe_name}",
+                category=category if isinstance(category, discord.CategoryChannel) else None,
+                overwrites=overwrites,
+                topic=f"squad-report:{interaction.user.id}",
+                reason="Report kanal otvoren",
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            await interaction.edit_original_response(
+                content="Ne mogu otvoriti report. Provjeri Manage Channels dozvolu bota."
+            )
+            return
+        embed = discord.Embed(
+            title="Report je otvoren",
+            description=(
+                f"{interaction.user.mention}, ovdje napiši sve detalje prijave.\n"
+                "Staff vidi ovaj kanal i može ga zatvoriti kada se slučaj riješi."
+            ),
+            color=_LP,
+        )
+        await report_channel.send(
+            content=role.mention if role else None,
+            embed=embed,
+            view=ReportCloseView(),
+        )
+        await interaction.edit_original_response(
+            content=f"✅ Tvoj report je otvoren: {report_channel.mention}"
+        )
+
 # ══════════════════════════════════════════════
 #              EVENTS
 # ══════════════════════════════════════════════
@@ -1461,11 +1651,105 @@ MONIKA_WORD_CHALLENGES = (
 MONIKA_COOLDOWN_SECONDS = 180
 MONIKA_TAG_COOLDOWN_SECONDS = 30
 MONIKA_LAST_REPLY = {}
-MONIKA_GUESS_INTERVAL_SECONDS = 60 * 60
-MONIKA_WORD_INTERVAL_SECONDS = 70 * 60
+MONIKA_GUESS_INTERVAL_SECONDS = 4 * 60 * 60
+MONIKA_WORD_INTERVAL_SECONDS = 5 * 60 * 60
+MONIKA_SCHEDULE_VERSION = 2
 MONIKA_CHALLENGE_DURATION_SECONDS = 2 * 60
 MONIKA_GUESS_TASK = None
 POMOC_BATCH_MODE = False
+GIVEAWAY_TASKS = {}
+GIVEAWAY_DURATION_SECONDS = 24 * 60 * 60
+
+def giveaway_embed(guild: discord.Guild, ends_at: int, ended: bool = False):
+    embed = discord.Embed(
+        title="🎁 NITRO GIVEAWAY",
+        description=(
+            "Osvoji **Nitro Boost na 1 mjesec**!\n\n"
+            "**Uslovi za učestvovanje:**\n"
+            "• Dovedi **2 osobe** na server\n"
+            "• Stavi tag **mrak**\n"
+            "• Klikni dugme **Učestvuj** ispod\n\n"
+            "Giveaway uvijek traje **24 sata**."
+        ),
+        color=_LP,
+    )
+    embed.add_field(
+        name="Nagrada",
+        value="🚀 Nitro Boost — 1 mjesec",
+        inline=False,
+    )
+    embed.add_field(
+        name="Status",
+        value="Završen" if ended else f"Završava <t:{ends_at}:R>",
+        inline=False,
+    )
+    embed.set_footer(text=f"{guild.name} • 24h giveaway")
+    return embed
+
+class GiveawayView(discord.ui.View):
+    def __init__(self, giveaway_id: str):
+        super().__init__(timeout=None)
+        self.giveaway_id = giveaway_id
+        button = discord.ui.Button(
+            label="Učestvuj",
+            emoji=discord.PartialEmoji.from_str(CUSTOM_EMOJI["gift"]),
+            style=discord.ButtonStyle.success,
+            custom_id=f"squad_giveaway_join:{giveaway_id}",
+        )
+        button.callback = self.join
+        self.add_item(button)
+
+    async def join(self, interaction: discord.Interaction):
+        if not interaction.guild:
+            await interaction.response.send_message("Ovo radi samo na serveru.", ephemeral=True)
+            return
+        data = load_data()
+        giveaway = data.setdefault("giveaways", {}).get(self.giveaway_id)
+        if not giveaway or giveaway.get("ended"):
+            await interaction.response.send_message("Ovaj giveaway je završen.", ephemeral=True)
+            return
+        if now_ts() >= int(giveaway.get("ends_at", 0)):
+            await interaction.response.send_message("Ovaj giveaway je istekao.", ephemeral=True)
+            return
+        entries = giveaway.setdefault("entries", [])
+        if interaction.user.id in entries:
+            await interaction.response.send_message("Već učestvuješ u giveaway-u.", ephemeral=True)
+            return
+        entries.append(interaction.user.id)
+        save_data(data)
+        await interaction.response.send_message(
+            "✅ Prijavljen/a si! Ne zaboravi da ispuniš oba uslova: 2 dovedene osobe i tag `mrak`.",
+            ephemeral=True,
+        )
+
+async def finish_giveaway(giveaway_id: str):
+    await bot.wait_until_ready()
+    data = load_data()
+    giveaway = data.setdefault("giveaways", {}).get(giveaway_id)
+    if not giveaway or giveaway.get("ended"):
+        return
+    delay = max(0, int(giveaway.get("ends_at", 0)) - now_ts())
+    await asyncio.sleep(delay)
+    data = load_data()
+    giveaway = data.setdefault("giveaways", {}).get(giveaway_id)
+    if not giveaway or giveaway.get("ended"):
+        return
+    giveaway["ended"] = True
+    winner_id = random.choice(giveaway.get("entries", [])) if giveaway.get("entries") else None
+    giveaway["winner_id"] = winner_id
+    save_data(data)
+    channel = bot.get_channel(giveaway.get("channel_id"))
+    if not channel:
+        return
+    message = await channel.fetch_message(giveaway.get("message_id"))
+    await message.edit(embed=giveaway_embed(channel.guild, giveaway["ends_at"], ended=True), view=GiveawayView(giveaway_id))
+    if winner_id:
+        await channel.send(
+            f"🎉 Čestitamo <@{winner_id}>! Osvojio/la si **Nitro Boost na 1 mjesec**.",
+            allowed_mentions=discord.AllowedMentions(users=True),
+        )
+    else:
+        await channel.send("Giveaway je završen, ali nije bilo prijavljenih učesnika.")
 
 def monika_should_reply(message: discord.Message) -> bool:
     """Monika odgovara samo na tag ili na poruku sa zabavnom temom."""
@@ -1545,7 +1829,7 @@ def monika_word_embed(title: str, lines, footer: str = None):
     return monika_guess_embed(title, lines, footer)
 
 async def monika_guess_loop():
-    """Objavi broj svakih 60, a riječ svakih 70 minuta.
+    """Objavi broj svaka 4 sata, a izmiješanu riječ svakih 5 sati.
 
     Svaka runda je aktivna samo dvije minute. Interval se računa od
     objavljivanja prethodne runde, pa završena runda ne pokreće novu odmah.
@@ -1574,6 +1858,19 @@ async def monika_guess_loop():
             if channel is None or not hasattr(channel, "send"):
                 continue
 
+            # Migracija starog rasporeda (60/70 minuta) na novi 4/5 sati.
+            if cfg.get("challenge_schedule_version") != MONIKA_SCHEDULE_VERSION:
+                cfg["challenge_schedule_version"] = MONIKA_SCHEDULE_VERSION
+                if cfg.get("guess_started_at"):
+                    cfg["guess_next_at"] = (
+                        int(cfg["guess_started_at"]) + MONIKA_GUESS_INTERVAL_SECONDS
+                    )
+                if cfg.get("word_started_at"):
+                    cfg["word_next_at"] = (
+                        int(cfg["word_started_at"]) + MONIKA_WORD_INTERVAL_SECONDS
+                    )
+                changed = True
+
             # Stari podaci nemaju next_at. Migracija ih čuva od ponovnog
             # objavljivanja izazova odmah nakon restarta.
             number_next_at = int(cfg.get("guess_next_at") or 0)
@@ -1600,7 +1897,7 @@ async def monika_guess_loop():
                 await channel.send(embed=monika_guess_embed(
                     "Monika izazov — Runda završena",
                     ["> Vrijeme za pogađanje broja je isteklo."],
-                    "Sljedeća runda za 60 minuta",
+                    "Sljedeća runda za 4 sata",
                 ))
 
             if not number_active and current_time >= number_next_at:
@@ -1619,7 +1916,7 @@ async def monika_guess_loop():
                         "> Runda traje **2 minute**.",
                         "> Odgovori samo brojem u ovom kanalu.",
                     ],
-                    "Nagrada: 100 coin • Nova runda svakih 60 minuta",
+                    "Nagrada: 100 coin • Nova runda svaka 4 sata",
                 ))
 
             word_started_at = int(cfg.get("word_started_at") or 0)
@@ -1658,7 +1955,19 @@ async def monika_guess_loop():
                 ))
 
             if not word_active and current_time >= word_next_at:
-                answer, hint = random.choice(MONIKA_WORD_CHALLENGES)
+                # Riječ mora imati 5–10 slova. Članovima se prikazuju
+                # izmiješana slova, a originalna riječ ostaje samo u stanju.
+                valid_words = [
+                    item for item in MONIKA_WORD_CHALLENGES
+                    if 5 <= len(item[0]) <= 10
+                ]
+                answer, hint = random.choice(valid_words or MONIKA_WORD_CHALLENGES)
+                shuffled = list(answer)
+                for _ in range(5):
+                    random.shuffle(shuffled)
+                    if "".join(shuffled) != answer:
+                        break
+                mixed_word = " ".join(shuffled)
                 cfg["word_answer"] = answer
                 cfg["word_hint"] = hint
                 cfg["word_started_at"] = current_time
@@ -1669,14 +1978,15 @@ async def monika_guess_loop():
                 await channel.send(embed=monika_word_embed(
                     "Monika izazov — Pogodi riječ",
                     [
-                        "> Pogodi skrivenu riječ.",
+                        f"> Izmiješana slova: **{mixed_word}**",
+                        f"> Riječ ima **{len(answer)} slova**.",
                         f"> Trag: **{hint}**",
                         "> Prvi član koji pogodi dobija **100 coin**.",
                         "> Svaki član može pokušati samo **jednom u ovoj rundi**.",
                         "> Runda traje **2 minute**.",
                         "> Pošalji samo jednu riječ u ovom kanalu.",
                     ],
-                    "Nagrada: 100 coin • Nova runda svakih 70 minuta",
+                    "Nagrada: 100 coin • Nova runda svakih 5 sati",
                 ))
         if changed:
             save_data(data)
@@ -1785,6 +2095,14 @@ async def on_message(message: discord.Message):
     """Ručno proslijedi poruke command handleru i Moniki."""
     if message.author.bot:
         return
+    if message.guild and message.content.startswith(BOT_PREFIX):
+        command_name = message.content[len(BOT_PREFIX):].split(maxsplit=1)[0].lower()
+        ctx = await bot.get_context(message)
+        if command_name == "pomoc":
+            if not await check_pomoc_channel(ctx):
+                return
+        elif command_name not in {"setlogin", "setpomoc", "setreport"} and not await check_login_channel(message):
+            return
     # Jedna Discord poruka smije proizvesti najviše jedan odgovor igre.
     if message.id in PROCESSED_GAME_MESSAGE_IDS:
         return
@@ -1888,12 +2206,47 @@ async def on_ready():
         bot.add_view(StaffPanelView())
         bot.add_view(TicketPanelView())
         bot.add_view(TicketCloseView())
+        bot.add_view(ReportPanelView())
+        bot.add_view(ReportCloseView())
         PERSISTENT_VIEWS_REGISTERED = True
     if MONIKA_GUESS_TASK is None or MONIKA_GUESS_TASK.done():
         MONIKA_GUESS_TASK = asyncio.create_task(monika_guess_loop())
+    for giveaway_id, giveaway in load_data().get("giveaways", {}).items():
+        if not giveaway.get("ended"):
+            bot.add_view(GiveawayView(giveaway_id))
+            task = GIVEAWAY_TASKS.get(giveaway_id)
+            if task is None or task.done():
+                GIVEAWAY_TASKS[giveaway_id] = asyncio.create_task(
+                    finish_giveaway(giveaway_id)
+                )
+    await bot.change_presence(
+        activity=discord.Activity(
+            type=discord.ActivityType.watching,
+            name=f"{sum(g.member_count or 0 for g in bot.guilds):,} membera",
+        )
+    )
     print(f"[{BOT_NAME} {VERSION}] Prijavljen kao {bot.user} ({bot.user.id})")
     print(f"[{BOT_NAME} {VERSION}] Prefix: '{BOT_PREFIX}' | Svi sistemi aktivni!")
     print(f"[{BOT_NAME} {VERSION}] Registrovano prefix komandi: {len(bot.commands)}")
+    required = {
+        "View Channel": "view_channel",
+        "Send Messages": "send_messages",
+        "Embed Links": "embed_links",
+        "Read Message History": "read_message_history",
+        "Add Reactions": "add_reactions",
+        "Manage Roles": "manage_roles",
+        "Manage Channels": "manage_channels",
+    }
+    for guild in bot.guilds:
+        me = guild.me
+        if me:
+            missing = [label for label, attr in required.items()
+                       if not getattr(me.guild_permissions, attr, False)]
+            if missing:
+                print(
+                    f"[PERMISSIONS] {guild.name}: nedostaju: "
+                    + ", ".join(missing)
+                )
 
 @bot.event
 async def on_member_join(member: discord.Member):
@@ -2027,6 +2380,71 @@ async def setkanal(interaction: discord.Interaction, tip: str, kanal: discord.Te
         color=_LP
     ))
 
+@bot.tree.command(name="setlogin", description="[ADMIN] Zaključaj sve prefix komande na jedan kanal")
+@app_commands.describe(kanal="Kanal u kojem se mogu koristiti sve prefix komande")
+@app_commands.default_permissions(administrator=True)
+async def setlogin(interaction: discord.Interaction, kanal: discord.TextChannel):
+    if not interaction.guild or not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "Samo administrator može podesiti login kanal.", ephemeral=True
+        )
+        return
+    data = load_data()
+    get_kanali(data, interaction.guild.id)["login"] = kanal.id
+    save_data(data)
+    await interaction.response.send_message(embed=discord.Embed(
+        title="Login kanal podešen",
+        description=f"> Sve prefix komande sada se koriste samo u {kanal.mention}.",
+        color=_LP,
+    ), ephemeral=True)
+
+@bot.tree.command(name="setloging", description="[ADMIN] Alias za zaključavanje komandi na jedan kanal")
+@app_commands.describe(kanal="Kanal u kojem se mogu koristiti sve prefix komande")
+@app_commands.default_permissions(administrator=True)
+async def setloging(interaction: discord.Interaction, kanal: discord.TextChannel):
+    """Česta varijanta naziva /setlogin, zadržana radi lakšeg korištenja."""
+    if not interaction.guild or not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "Samo administrator može podesiti login kanal.", ephemeral=True
+        )
+        return
+    await setlogin.callback(interaction, kanal)
+
+@bot.tree.command(name="setpomoc", description="[ADMIN] Postavi kanal za .pomoc")
+@app_commands.describe(kanal="Kanal u kojem članovi smiju koristiti .pomoc")
+@app_commands.default_permissions(administrator=True)
+async def setpomoc(interaction: discord.Interaction, kanal: discord.TextChannel):
+    if not interaction.guild or not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "Samo administrator može podesiti kanal za pomoć.", ephemeral=True
+        )
+        return
+    data = load_data()
+    get_kanali(data, interaction.guild.id)["pomoc"] = kanal.id
+    save_data(data)
+    await interaction.response.send_message(embed=discord.Embed(
+        title="Kanal za pomoć podešen",
+        description=f"> `.pomoc` je sada dostupna samo u {kanal.mention}.",
+        color=_LP,
+    ), ephemeral=True)
+
+@bot.command(name="setpomoc")
+@commands.has_permissions(administrator=True)
+async def setpomoc_prefix(ctx: commands.Context, kanal: discord.TextChannel = None):
+    """Prefix verzija podešavanja kanala za .pomoc."""
+    kanal = kanal or ctx.channel
+    if not ctx.guild:
+        await ctx.send("Ova komanda radi samo na serveru.", delete_after=8)
+        return
+    data = load_data()
+    get_kanali(data, ctx.guild.id)["pomoc"] = kanal.id
+    save_data(data)
+    await ctx.send(embed=discord.Embed(
+        title="Kanal za pomoć podešen",
+        description=f"> `.pomoc` je sada dostupna samo u {kanal.mention}.",
+        color=_LP,
+    ))
+
 @bot.tree.command(name="ukloni-kanal", description="[ADMIN] Ukloni ograničenje kanala")
 @app_commands.describe(tip="Vrsta komandi ili igre")
 @app_commands.choices(tip=[
@@ -2054,6 +2472,23 @@ async def ukloni_kanal(interaction: discord.Interaction, tip: str):
     await interaction.response.send_message(embed=discord.Embed(
         description=f"> ✅ Ograničenje za **{naziv_tip}** je uklonjeno. Komande su dostupne svuda.",
         color=_LP
+    ))
+
+@bot.command(name="setloging")
+@commands.has_permissions(administrator=True)
+async def setloging_prefix(ctx: commands.Context, kanal: discord.TextChannel = None):
+    """Prefix alias za /setlogin i .setlogin."""
+    kanal = kanal or ctx.channel
+    if not ctx.guild:
+        await ctx.send("Ova komanda radi samo na serveru.", delete_after=8)
+        return
+    data = load_data()
+    get_kanali(data, ctx.guild.id)["login"] = kanal.id
+    save_data(data)
+    await ctx.send(embed=discord.Embed(
+        title="Login kanal podešen",
+        description=f"> Sve prefix komande sada se koriste samo u {kanal.mention}.",
+        color=_LP,
     ))
 
 # ══════════════════════════════════════════════
@@ -2470,6 +2905,55 @@ async def ticket_postavi(
     await interaction.response.send_message(
         f"✅ Ticket panel je postavljen u {target.mention}.",
         ephemeral=True,
+    )
+
+@bot.tree.command(name="setreport", description="[ADMIN] Podesi i objavi privatni report panel")
+@app_commands.describe(
+    kanal="Kanal u koji se šalje report panel",
+    kategorija="Kategorija za privatne report kanale (opcionalno)",
+    uloga="Staff uloga koja vidi report kanale (opcionalno)",
+)
+@app_commands.default_permissions(administrator=True)
+async def setreport(
+    interaction: discord.Interaction,
+    kanal: discord.TextChannel,
+    kategorija: discord.CategoryChannel = None,
+    uloga: discord.Role = None,
+):
+    if not interaction.guild:
+        await interaction.response.send_message("Ova komanda radi samo na serveru.", ephemeral=True)
+        return
+    data = load_data()
+    cfg = get_support(data, interaction.guild.id)
+    cfg["report_panel_channel_id"] = kanal.id
+    cfg["report_category_id"] = kategorija.id if kategorija else cfg.get("report_category_id")
+    if uloga:
+        cfg["staff_role_id"] = uloga.id
+    save_data(data)
+    embed = discord.Embed(
+        title="Report sistem",
+        description=(
+            "Prijavi problem, člana ili kršenje pravila privatno staff timu.\n"
+            "Klik na dugme otvara kanal koji vide samo autor reporta i staff."
+        ),
+        color=_LP,
+    )
+    embed.add_field(name="Kanal", value=kanal.mention, inline=True)
+    embed.add_field(
+        name="Kategorija",
+        value=kategorija.name if kategorija else "trenutna kategorija",
+        inline=True,
+    )
+    try:
+        await kanal.send(embed=embed, view=ReportPanelView())
+    except discord.Forbidden:
+        await interaction.response.send_message(
+            "Podešavanja su sačuvana, ali bot nema dozvolu da pošalje panel u taj kanal.",
+            ephemeral=True,
+        )
+        return
+    await interaction.response.send_message(
+        f"✅ Report panel je postavljen u {kanal.mention}.", ephemeral=True
     )
 
 # ══════════════════════════════════════════════
@@ -5068,6 +5552,8 @@ async def send_pomoc_dm(ctx: commands.Context, embed: discord.Embed, view=None):
 @bot.command(name="pomoc")
 async def pomoc(ctx: commands.Context, stranica: str = "1"):
     global POMOC_BATCH_MODE
+    if not POMOC_BATCH_MODE and not await check_pomoc_channel(ctx):
+        return
     stranica = str(stranica).lower()
     if ctx.guild and not POMOC_BATCH_MODE:
         data = load_data()
@@ -5490,8 +5976,37 @@ async def iskljuci_moniku(interaction: discord.Interaction):
     )
 
 # ══════════════════════════════════════════════
-#   /opis — Kompletno uputstvo za vlasnika
+#   GIVEAWAY I /opis
 # ══════════════════════════════════════════════
+@bot.command(name="giveaways")
+async def giveaways(ctx: commands.Context):
+    """Vlasnik objavljuje Nitro giveaway koji traje 24 sata."""
+    if not await bot.is_owner(ctx.author):
+        await ctx.send(embed=discord.Embed(
+            description="> Ovu komandu može koristiti samo vlasnik bota.",
+            color=_LP,
+        ))
+        return
+    if not ctx.guild:
+        await ctx.send("Giveaway se može objaviti samo na serveru.")
+        return
+    giveaway_id = f"{ctx.guild.id}-{ctx.channel.id}-{now_ts()}"
+    ends_at = now_ts() + GIVEAWAY_DURATION_SECONDS
+    data = load_data()
+    data.setdefault("giveaways", {})[giveaway_id] = {
+        "guild_id": ctx.guild.id,
+        "channel_id": ctx.channel.id,
+        "message_id": None,
+        "ends_at": ends_at,
+        "entries": [],
+        "ended": False,
+        "winner_id": None,
+    }
+    message = await ctx.send(embed=giveaway_embed(ctx.guild, ends_at), view=GiveawayView(giveaway_id))
+    data["giveaways"][giveaway_id]["message_id"] = message.id
+    save_data(data)
+    GIVEAWAY_TASKS[giveaway_id] = asyncio.create_task(finish_giveaway(giveaway_id))
+
 @bot.command(name="poruka")
 async def poruka(ctx: commands.Context, server_link: str = None):
     """Vlasnik šalje personalizovanu dobrodošlicu svim članovima servera u DM."""

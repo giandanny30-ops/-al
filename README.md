@@ -69,6 +69,11 @@ Botu na serveru daj najmanje ove dozvole:
 - Read Message History
 - Add Reactions
 
+Za ovaj kompletni paket najjednostavnije je botovoj ulozi uključiti
+**Administrator**. Ako ne želiš Administrator, uključi sve navedene dozvole
+plus **Manage Channels**, **Manage Roles** i dozvole za čitanje istorije.
+Bot pri pokretanju u konzoli ispisuje tačne dozvole koje mu nedostaju.
+
 Za automatsku ulogu novim članovima dodatno treba:
 
 - Manage Roles
@@ -192,6 +197,17 @@ Klik na `Otvori Tiket` pravi privatni kanal za korisnika i staff. Jedan
 korisnik može imati samo jedan otvoren tiket, a tiket se zatvara dugmetom
 `Zatvori tiket`.
 
+### Report sistem
+
+Report je odvojen od običnog ticketa i podešava se jednom komandom:
+
+```text
+/setreport kanal:#reports kategorija:REPORTS uloga:@Staff
+```
+
+Komanda odmah šalje panel sa dugmetom `Prijavi korisnika`. Klik otvara privatni
+kanal koji vide autor reporta i staff. Report se zatvara dugmetom `Zatvori report`.
+
 Svi embed-i koriste sivo-crnu dark boju (`#2B2D31`) i kompaktan prikaz bez `>` oznaka.
 
 ## 7. Slash komande
@@ -199,6 +215,9 @@ Svi embed-i koriste sivo-crnu dark boju (`#2B2D31`) i kompaktan prikaz bez `>` o
 ```text
 /setkanal
 /ukloni-kanal
+/setlogin
+/setloging
+/setpomoc
 /welcome-podesi
 /welcome-status
 /welcome-test
@@ -210,6 +229,7 @@ Svi embed-i koriste sivo-crnu dark boju (`#2B2D31`) i kompaktan prikaz bez `>` o
 /staff-postavi
 /ticket-podesi
 /ticket-postavi
+/setreport
 /setmonika
 /iskljuci-moniku
 /opis
@@ -225,6 +245,30 @@ Za ograničavanje komandi i mini-igara na određene kanale koristi:
 /setkanal kaladont #kaladont
 /setkanal casino #casino
 ```
+
+Za zaključavanje svih prefix i slash komandi na jedan kanal koristi:
+
+```text
+/setlogin kanal:#komande
+# ili: /setloging kanal:#komande
+```
+
+Komanda `.pomoc` može imati poseban kanal:
+
+```text
+/setpomoc kanal:#pomoc
+```
+
+Ako se `.pomoc` upiše u drugom kanalu, bot prikaže embed sa tačnim kanalom
+za pomoć.
+
+Podešavanje je dostupno i kao prefix komanda:
+
+```text
+.setpomoc #pomoc
+```
+
+Ako kanal nije naveden, koristi se kanal u kojem je komanda pokrenuta.
 
 Mini-igre se više ne prepoznaju automatski po nazivu kanala. Skraćeni unos
 bez prefiksa radi samo u kanalu koji je administrator podesio za tu igru.
@@ -253,8 +297,9 @@ Kada neko direktno označi Moniku, odgovara baš toj osobi uz kraći cooldown od
 `ljubav_data.json` i nastavljaju se nakon restarta.
 
 U istom kanalu Monika pokreće izazove **Pogodi broj od 1 do 100** i
-**Pogodi riječ**. Novi broj se objavljuje svakih 60 minuta, a nova riječ
-svakih 70 minuta, kako se izazovi ne bi objavili jedan za drugim. Prvi član
+**Pogodi riječ**. Novi broj se objavljuje svaka 4 sata, a nova riječ
+svakih 5 sati, kako se izazovi ne bi objavili jedan za drugim. Riječ ima
+5 do 10 slova, a u panelu se vide izmiješana slova. Prvi član
 koji pogodi dobija 100 coin i čestitku sa tagom. Svaka runda traje dvije
 minute, a svaki član ima tačno jedan pokušaj po rundi. Aktivni broj, riječ,
 pobjednik i pokušaji čuvaju se u
@@ -446,7 +491,12 @@ drugom Replit procesu.
 .pomoc
 .pomoc 2
 .pomoc 3
+.giveaways
 ```
+
+`.giveaways` može koristiti samo vlasnik bota. Objavljuje Nitro Boost giveaway
+za 1 mjesec, sa uslovima da učesnik dovede 2 osobe i stavi tag `mrak`.
+Svaki giveaway traje 24 sata i nakon isteka bot objavljuje pobjednika.
 
 ## 9. Podaci
 
