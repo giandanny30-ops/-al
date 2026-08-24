@@ -686,21 +686,14 @@ async def check_kanal(ctx: commands.Context, tip: str) -> bool:
     return True
 
 async def check_login_channel(message: discord.Message) -> bool:
-    """Ako je podešen login kanal, prefix komande rade samo tamo."""
-    if not message.guild or not message.content.startswith(BOT_PREFIX):
-        return True
-    channels = get_kanali(load_data(), message.guild.id)
-    login_id = channels.get("login")
-    if not login_id or message.channel.id == login_id:
-        return True
-    channel = message.guild.get_channel(login_id)
-    mention = channel.mention if channel else f"<#{login_id}>"
-    await message.channel.send(embed=discord.Embed(
-        title="Komande su zaključane",
-        description=f"> Sve komande bota možeš koristiti samo u kanalu {mention}.",
-        color=_LP,
-    ))
-    return False
+    """Komande nisu globalno zaključane na jedan kanal.
+
+    Ranija verzija je ovdje vraćala poruku ``Komande su zaključane`` nakon
+    korištenja /setlogin. Korisnik želi da se komande mogu pozivati u
+    kanalima, a da bot odgovara embed porukom, pa login podešavanje više ne
+    blokira poruke.
+    """
+    return True
 
 async def check_pomoc_channel(ctx: commands.Context) -> bool:
     """Pomoć je dostupna samo u kanalu koji je postavio administrator."""
@@ -926,27 +919,8 @@ intents.reactions       = True
 bot = commands.Bot(command_prefix=BOT_PREFIX, intents=intents, help_command=None)
 
 async def _tree_login_check(interaction: discord.Interaction) -> bool:
-    """Primijeni /setlogin i na slash komande, uz izuzetke za podešavanje."""
-    if not interaction.guild or not interaction.channel:
-        return True
-    command_name = getattr(getattr(interaction, "command", None), "name", "")
-    if command_name in {"setlogin", "setloging", "setpomoc", "setreport"}:
-        return True
-    channels = get_kanali(load_data(), interaction.guild.id)
-    login_id = channels.get("login")
-    if not login_id or interaction.channel.id == login_id:
-        return True
-    channel = interaction.guild.get_channel(login_id)
-    mention = channel.mention if channel else f"<#{login_id}>"
-    await interaction.response.send_message(
-        embed=discord.Embed(
-            title="Komande su zaključane",
-            description=f"> Ovu komandu koristi u kanalu {mention}.",
-            color=_LP,
-        ),
-        ephemeral=True,
-    )
-    return False
+    """Slash komande nisu globalno zaključane na jedan kanal."""
+    return True
 
 bot.tree.interaction_check = _tree_login_check
 

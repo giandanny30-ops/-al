@@ -252,7 +252,9 @@ Za ograničavanje komandi i mini-igara na određene kanale koristi:
 /setkanal casino #casino
 ```
 
-Za zaključavanje svih prefix i slash komandi na jedan kanal koristi:
+Komande nisu zaključane na jedan kanal, pa bot može odgovarati embed porukom
+u bilo kojem kanalu gdje ima dozvolu. `/setlogin` i `/setloging` su zadržani
+kao kompatibilne administratorske komande, ali više ne blokiraju korištenje.
 
 ```text
 /setlogin kanal:#komande
