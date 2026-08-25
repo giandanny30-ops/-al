@@ -148,7 +148,7 @@ prikaže broj nedostupnih DM-ova.
 Podesi kanale:
 
 ```text
-/info-podesi kanal:#info gws:#giveaways events:#events
+/info-podesi kanal:#info gws:#giveaways events:#events tinders:#tinders mini_igre:#mini-igre
 ```
 
 Postavi mali panel:
@@ -161,6 +161,9 @@ Panel ima dva dugmeta:
 
 - `Info` — pravila, informacije o serveru i načini zabave
 - `GWS & Events` — giveaway i event kanali
+- `Tinders` — kanal za upoznavanje članova
+- `Mini igre` — kanal i pregled mini-igara
+- `Pravila` — kratka pravila servera
 
 Pregled podešavanja:
 
@@ -236,8 +239,7 @@ Svi embed-i koriste sivo-crnu dark boju (`#2B2D31`) i kompaktan prikaz bez `>` o
 /ticket-podesi
 /ticket-postavi
 /setreport
-/setmonika
-/iskljuci-moniku
+/setlevel
 /opis
 ```
 
@@ -245,6 +247,8 @@ Za ograničavanje komandi i mini-igara na određene kanale koristi:
 
 ```text
 /setkanal ljubav #ljubav
+# Za ljubavne komande mogu se postaviti i dva kanala:
+/setkanal ljubav #ljubav-1 #ljubav-2
 /setkanal pecanje #pecanje
 /setkanal counting #counting
 /setkanal toplo_hladno #toplo-hladno
@@ -261,7 +265,8 @@ kao kompatibilne administratorske komande, ali više ne blokiraju korištenje.
 # ili: /setloging kanal:#komande
 ```
 
-Komanda `.pomoc` može imati poseban kanal:
+Komanda `.pomoc` pokušava poslati pomoć direktno u DM. Ako član ima
+isključene privatne poruke, pomoć se prikaže u kanalu kao fallback:
 
 ```text
 /setpomoc kanal:#pomoc
@@ -287,24 +292,10 @@ ljubavni sistem, ekonomiju, kuću, ribolov, mini-igre i rang-liste.
 Svaki dio uputstva dobija malu sliku servera, odnosno sliku bota ako server
 nema postavljenu ikonu, a tekst ostaje bez emoji-ja.
 
-## 7. Monika razgovor
+## 7. Monika izazovi
 
-Administrator može uključiti Moniku u određenom tekstualnom kanalu:
-
-```text
-/setmonika
-/setmonika kanal:#zabava
-```
-
-Ako kanal nije naveden, koristi se kanal u kojem je komanda pokrenuta.
-Monika prati samo taj jedan kanal, ali ne odgovara na svaku poruku i ne
-presreće prefix komande. Kada prepozna određeni dio zabavne riječi, najviše
-jednom u 3 minute taguje sljedećeg člana po abecedi i postavlja mu pitanje.
-Kada neko direktno označi Moniku, odgovara baš toj osobi uz kraći cooldown od
-30 sekundi. Red, vrijeme posljednjeg odgovora i aktivni izazovi čuvaju se u
-`ljubav_data.json` i nastavljaju se nakon restarta.
-
-U istom kanalu Monika pokreće izazove **Pogodi broj od 1 do 100** i
+Monika razgovor komande su uklonjene. Ostaju automatski izazovi
+**Pogodi broj od 1 do 100** i
 **Pogodi riječ**. Novi broj se objavljuje svaka 4 sata, a nova riječ
 svakih 5 sati, kako se izazovi ne bi objavili jedan za drugim. Riječ ima
 5 do 10 slova, a u panelu se vide izmiješana slova. Prvi član
@@ -312,14 +303,6 @@ koji pogodi dobija 100 coin i čestitku sa tagom. Svaka runda traje dvije
 minute, a svaki član ima tačno jedan pokušaj po rundi. Aktivni broj, riječ,
 pobjednik i pokušaji čuvaju se u
 `ljubav_data.json`, pa se stanje nastavlja nakon restarta.
-
-Za isključivanje koristi:
-
-```text
-/iskljuci-moniku
-```
-
-Podešavanje se čuva u `ljubav_data.json` i ostaje aktivno nakon restarta bota.
 
 ## 8. Sve prefix komande
 

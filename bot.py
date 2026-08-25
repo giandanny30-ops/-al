@@ -21,7 +21,7 @@ except ImportError:
 #              KONFIGURACIJA
 # ══════════════════════════════════════════════
 BOT_NAME   = "MONIKA BOT"
-VERSION    = "v4.0"
+VERSION    = "v5.0"
 TOKEN      = os.environ.get("DISCORD_TOKEN")
 BOT_PREFIX = "."
 # Ako je postavljen ID servera, slash komande se sinhronizuju odmah na tom
@@ -518,6 +518,7 @@ def get_kanali(data: dict, guild_id: int) -> dict:
             "casino": None,
             "pomoc": None,
             "login": None,
+            "ljubav_dodatni": [],
         }
     defaults = {
         "ljubav": None,
@@ -528,6 +529,7 @@ def get_kanali(data: dict, guild_id: int) -> dict:
         "casino": None,
         "pomoc": None,
         "login": None,
+        "ljubav_dodatni": [],
     }
     for tip, value in defaults.items():
         if tip not in data["kanali"][key]:
@@ -572,12 +574,16 @@ def get_info(data: dict, guild_id: int) -> dict:
             "channel_id": None,
             "gws_channel_id": None,
             "events_channel_id": None,
+            "tinders_channel_id": None,
+            "mini_games_channel_id": None,
         }
     cfg = data["info"][key]
     defaults = {
         "channel_id": None,
         "gws_channel_id": None,
         "events_channel_id": None,
+        "tinders_channel_id": None,
+        "mini_games_channel_id": None,
     }
     for k, v in defaults.items():
         if k not in cfg:
@@ -672,14 +678,19 @@ async def check_kanal(ctx: commands.Context, tip: str) -> bool:
         return True
     data   = load_data()
     kanali = get_kanali(data, ctx.guild.id)
-    dozvola = kanali.get(tip)
-    if dozvola is None:
+    dozvole = kanali.get(tip)
+    if dozvole is None:
         return True
-    if ctx.channel.id != dozvola:
-        kanal_obj = ctx.guild.get_channel(dozvola)
-        naziv     = kanal_obj.mention if kanal_obj else f"<#{dozvola}>"
+    if not isinstance(dozvole, list):
+        dozvole = [dozvole]
+    dozvole = [int(channel_id) for channel_id in dozvole if channel_id]
+    if ctx.channel.id not in dozvole:
+        nazivi = []
+        for channel_id in dozvole:
+            kanal_obj = ctx.guild.get_channel(channel_id)
+            nazivi.append(kanal_obj.mention if kanal_obj else f"<#{channel_id}>")
         await ctx.send(embed=discord.Embed(
-            description=f"> ❌ Ova komanda je dostupna samo u {naziv}!",
+            description=f"> ❌ Ova komanda je dostupna samo u: {', '.join(nazivi)}!",
             color=_LP
         ))
         return False
@@ -1164,6 +1175,58 @@ class InfoView(discord.ui.View):
         embed.set_footer(text=f"{BOT_NAME} {VERSION} • GWS & Events")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
+    async def _category(self, interaction, key, title, icon, text):
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                "Ova opcija radi samo na serveru.", ephemeral=True
+            )
+            return
+        cfg = get_info(load_data(), interaction.guild.id)
+        channel_id = cfg.get(key)
+        channel = f"<#{channel_id}>" if channel_id else "nije podešen"
+        embed = discord.Embed(
+            title=f"{icon} {title}",
+            description=f"> {text}\n>\n> Kanal: {channel}",
+            color=_LP,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @discord.ui.button(
+        label="Tinders",
+        emoji="💘",
+        style=discord.ButtonStyle.secondary,
+        custom_id="squad_info_tinders",
+    )
+    async def tinders(self, interaction, button):
+        await self._category(
+            interaction, "tinders_channel_id", "Tinders",
+            "💘", "Upoznaj nove članove i pošalji prijedlog za upoznavanje.",
+        )
+
+    @discord.ui.button(
+        label="Mini igre",
+        emoji="🎮",
+        style=discord.ButtonStyle.secondary,
+        custom_id="squad_info_minigames",
+    )
+    async def mini_games(self, interaction, button):
+        await self._category(
+            interaction, "mini_games_channel_id", "Mini igre",
+            "🎮", "Counting, Toplo-hladno, Kaladont i Casino.",
+        )
+
+    @discord.ui.button(
+        label="Pravila",
+        emoji="📜",
+        style=discord.ButtonStyle.secondary,
+        custom_id="squad_info_rules",
+    )
+    async def rules(self, interaction, button):
+        await self._category(
+            interaction, "channel_id", "Pravila i informacije",
+            "📜", "Poštuj članove, koristi prave kanale i prati odluke osoblja.",
+        )
+
 class StaffApplicationModal(discord.ui.Modal, title="Staff prijava"):
     godine = discord.ui.TextInput(
         label="Koliko imaš godina?",
@@ -1200,14 +1263,15 @@ class StaffApplicationModal(discord.ui.Modal, title="Staff prijava"):
             )
             return
 
+        await interaction.response.defer(ephemeral=True)
         data = load_data()
         cfg = get_support(data, interaction.guild.id)
         channel_id = cfg.get("staff_channel_id")
         staff_channel = interaction.guild.get_channel(channel_id) if channel_id else None
         if staff_channel is None or not hasattr(staff_channel, "send"):
-            await interaction.response.send_message(
+            await interaction.edit_original_response(
+                content=
                 "Staff prijave trenutno nisu podešene. Obrati se administratoru.",
-                ephemeral=True,
             )
             return
 
@@ -1230,21 +1294,20 @@ class StaffApplicationModal(discord.ui.Modal, title="Staff prijava"):
         try:
             await staff_channel.send(content=content, embed=embed)
         except discord.Forbidden:
-            await interaction.response.send_message(
+            await interaction.edit_original_response(
+                content=
                 "Ne mogu poslati prijavu u staff kanal. Provjeri dozvole bota.",
-                ephemeral=True,
             )
             return
         except discord.HTTPException:
-            await interaction.response.send_message(
+            await interaction.edit_original_response(
+                content=
                 "Prijava nije mogla biti poslata. Pokušaj ponovo.",
-                ephemeral=True,
             )
             return
 
-        await interaction.response.send_message(
-            "✅ Prijava je poslata staff timu. Hvala ti!",
-            ephemeral=True,
+        await interaction.edit_original_response(
+            content="✅ Prijava je poslata staff timu. Hvala ti!",
         )
 
 class StaffPanelView(discord.ui.View):
@@ -1436,11 +1499,25 @@ class TicketPanelView(discord.ui.View):
         )
         embed.set_footer(text=f"{BOT_NAME} • Ticket Sistem")
         staff_mention = staff_role.mention if staff_role else None
-        await ticket_channel.send(
-            content=staff_mention,
-            embed=embed,
-            view=TicketCloseView(),
-        )
+        try:
+            await ticket_channel.send(
+                content=staff_mention,
+                embed=embed,
+                view=TicketCloseView(),
+                allowed_mentions=discord.AllowedMentions(
+                    roles=True, users=True, replied_user=False
+                ),
+            )
+        except (discord.Forbidden, discord.HTTPException) as error:
+            print(f"[TICKET] Kanal je otvoren, ali početna poruka nije poslata: {error}")
+            try:
+                await ticket_channel.delete(reason="Ticket bez početne poruke")
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+            await interaction.edit_original_response(
+                content="Tiket nije mogao poslati početnu poruku. Provjeri Send Messages i Embed Links."
+            )
+            return
         await interaction.edit_original_response(
             content=f"✅ Tvoj tiket je otvoren: {ticket_channel.mention}"
         )
@@ -2077,10 +2154,7 @@ async def on_message(message: discord.Message):
     if message.guild and message.content.startswith(BOT_PREFIX):
         command_name = message.content[len(BOT_PREFIX):].split(maxsplit=1)[0].lower()
         ctx = await bot.get_context(message)
-        if command_name == "pomoc":
-            if not await check_pomoc_channel(ctx):
-                return
-        elif command_name not in {"setlogin", "setpomoc", "setreport"} and not await check_login_channel(message):
+        if not await check_login_channel(message):
             return
     # Jedna Discord poruka smije proizvesti najviše jedan odgovor igre.
     if message.id in PROCESSED_GAME_MESSAGE_IDS:
@@ -2349,7 +2423,11 @@ async def on_command_error(ctx: commands.Context, error):
 #   /setkanal — Admin
 # ══════════════════════════════════════════════
 @bot.tree.command(name="setkanal", description="[ADMIN] Postavi kanal za komande ili mini-igru")
-@app_commands.describe(tip="Vrsta komandi ili igre", kanal="Kanal u kome će komanda ili igra biti dostupna")
+@app_commands.describe(
+    tip="Vrsta komandi ili igre",
+    kanal="Prvi kanal u kome će komanda ili igra biti dostupna",
+    kanal2="Drugi kanal samo za ljubavne komande (opcionalno)",
+)
 @app_commands.choices(tip=[
     app_commands.Choice(name="Ljubav", value="ljubav"),
     app_commands.Choice(name="Pecanje", value="pecanje"),
@@ -2359,10 +2437,15 @@ async def on_command_error(ctx: commands.Context, error):
     app_commands.Choice(name="Casino", value="casino"),
 ])
 @app_commands.default_permissions(administrator=True)
-async def setkanal(interaction: discord.Interaction, tip: str, kanal: discord.TextChannel):
+async def setkanal(
+    interaction: discord.Interaction,
+    tip: str,
+    kanal: discord.TextChannel,
+    kanal2: discord.TextChannel = None,
+):
     data   = load_data()
     kanali = get_kanali(data, interaction.guild.id)
-    kanali[tip] = kanal.id
+    kanali[tip] = [kanal.id, kanal2.id] if kanal2 and tip == "ljubav" else kanal.id
     save_data(data)
     naziv_tip = {
         "ljubav": "Ljubavne komande",
@@ -2374,7 +2457,11 @@ async def setkanal(interaction: discord.Interaction, tip: str, kanal: discord.Te
     }.get(tip, tip)
     await interaction.response.send_message(embed=discord.Embed(
         title="✅ Kanal podešen",
-        description=f"> **{naziv_tip}** su sada dostupne samo u {kanal.mention}!",
+        description=(
+            f"> **{naziv_tip}** su sada dostupne u "
+            f"{kanal.mention}"
+            f"{f' i {kanal2.mention}' if kanal2 and tip == 'ljubav' else ''}!"
+        ),
         color=_LP
     ))
 
@@ -2653,6 +2740,8 @@ async def welcome_iskljuci(interaction: discord.Interaction):
     kanal="Kanal u koji se šalje mali informativni embed",
     gws="Kanal za giveawaye (opcionalno)",
     events="Kanal za evente (opcionalno)",
+    tinders="Kanal za Tinders (opcionalno)",
+    mini_igre="Kanal za mini igre (opcionalno)",
 )
 @app_commands.default_permissions(administrator=True)
 async def info_podesi(
@@ -2660,6 +2749,8 @@ async def info_podesi(
     kanal: discord.TextChannel,
     gws: discord.TextChannel = None,
     events: discord.TextChannel = None,
+    tinders: discord.TextChannel = None,
+    mini_igre: discord.TextChannel = None,
 ):
     if interaction.guild is None:
         await interaction.response.send_message(
@@ -2672,6 +2763,8 @@ async def info_podesi(
     cfg["channel_id"] = kanal.id
     cfg["gws_channel_id"] = gws.id if gws else None
     cfg["events_channel_id"] = events.id if events else None
+    cfg["tinders_channel_id"] = tinders.id if tinders else None
+    cfg["mini_games_channel_id"] = mini_igre.id if mini_igre else None
     save_data(data)
 
     embed = discord.Embed(title="✅ Info panel podešen", color=_LP)
@@ -2679,6 +2772,8 @@ async def info_podesi(
         f"> **Info kanal:** {kanal.mention}\n"
         f"> **Giveaways:** {gws.mention if gws else 'nije podešen'}\n"
         f"> **Events:** {events.mention if events else 'nije podešen'}\n"
+        f"> **Tinders:** {tinders.mention if tinders else 'nije podešen'}\n"
+        f"> **Mini igre:** {mini_igre.mention if mini_igre else 'nije podešen'}\n"
         ">\n"
         "> ID-evi su sačuvani po serveru."
     )
@@ -4322,6 +4417,50 @@ async def razina(ctx: commands.Context):
     e.set_footer(text=f"{BOT_NAME} {VERSION}")
     await ctx.send(embed=e)
 
+@bot.tree.command(name="setlevel", description="[ADMIN] Postavi XP i level člana")
+@app_commands.describe(
+    korisnik="Član kojem postavljaš level",
+    xp="Broj XP bodova (0 ili više)",
+)
+@app_commands.default_permissions(administrator=True)
+async def setlevel(
+    interaction: discord.Interaction,
+    korisnik: discord.Member,
+    xp: app_commands.Range[int, 0, 1000000],
+):
+    if interaction.guild is None:
+        await interaction.response.send_message(
+            "Ova komanda radi samo na serveru.", ephemeral=True
+        )
+        return
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "Samo administrator može postaviti level.", ephemeral=True
+        )
+        return
+    data = load_data()
+    profile = get_profile(data, korisnik.id)
+    profile["xp"] = int(xp)
+    current, next_level = get_level(int(xp))
+    save_data(data)
+    embed = discord.Embed(
+        title="⭐ Level ažuriran",
+        description=(
+            f"> Član: {korisnik.mention}\n"
+            f"> XP: **{int(xp):,}**\n"
+            f"> Level: **{current[0]} — {current[2]}**"
+        ),
+        color=_LP,
+    )
+    if next_level:
+        embed.add_field(
+            name="Sljedeći level",
+            value=f"> Još **{next_level[1] - int(xp):,} XP**",
+            inline=False,
+        )
+    embed.set_thumbnail(url=korisnik.display_avatar.url)
+    await interaction.response.send_message(embed=embed)
+
 # ══════════════════════════════════════════════
 #   .statistika — Sve statistike para
 # ══════════════════════════════════════════════
@@ -5550,8 +5689,8 @@ async def send_pomoc_dm(ctx: commands.Context, embed: discord.Embed, view=None):
 @bot.command(name="pomoc")
 async def pomoc(ctx: commands.Context, stranica: str = "1"):
     global POMOC_BATCH_MODE
-    if not POMOC_BATCH_MODE and not await check_pomoc_channel(ctx):
-        return
+    # Pomoć se uvijek pokušava poslati u DM. Podešeni kanal je samo
+    # informativan i ne smije blokirati slanje pomoći.
     stranica = str(stranica).lower()
     if ctx.guild and not POMOC_BATCH_MODE:
         data = load_data()
@@ -6094,6 +6233,9 @@ async def poruka(ctx: commands.Context, server_link: str = None):
     poslato = 0
     preskoceno = 0
     greske = 0
+    status_message = await ctx.send(
+        "📨 Šaljem pozivnicu članovima u DM. Ovo može potrajati na većem serveru..."
+    )
     for member in ctx.guild.members:
         # Vlasnik više nije izuzet: tako se komanda može provjeriti i na
         # vlastitom nalogu. Discord i dalje može odbiti DM ako je korisnik
@@ -6110,11 +6252,14 @@ async def poruka(ctx: commands.Context, server_link: str = None):
         except (discord.Forbidden, discord.HTTPException):
             greske += 1
 
-    await ctx.send(
-        f"Poruka je završena. Poslato: **{poslato}**, "
-        f"preskočeno: **{preskoceno}**, nedostupni DM-ovi: **{greske}**.",
-        delete_after=20,
+    rezultat = (
+        f"✅ Poruka je završena. Poslato: **{poslato}**, "
+        f"preskočeno: **{preskoceno}**, nedostupni DM-ovi: **{greske}**."
     )
+    try:
+        await status_message.edit(content=rezultat)
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+        await ctx.send(rezultat, delete_after=20)
 
 @bot.tree.command(name="opis", description="[OWNER] Objavi kompletno uputstvo za korištenje bota")
 async def opis_slash(interaction: discord.Interaction):
@@ -6353,6 +6498,9 @@ def register_prefix_slash_commands():
     sa tačkom. Tako članovi zadržavaju postojeće prefix dozvole, a vlasnik
     dobija kompletan pregled u slash meniju.
     """
+    # Monika razgovor je uklonjen iz javnog interfejsa na zahtjev vlasnika.
+    bot.tree.remove_command("setmonika")
+    bot.tree.remove_command("iskljuci-moniku")
     existing = {
         command.name
         for command in bot.tree.get_commands()
